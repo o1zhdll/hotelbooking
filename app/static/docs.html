@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hotel Booking — API</title>
+  <link rel="icon" href="/static/swagger/favicon-32x32.png">
+  <script>
+    (function () {
+      let saved = null;
+      try { saved = localStorage.getItem("theme"); } catch (e) {}
+      const prefersDark = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = saved || (prefersDark ? "dark" : "light");
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/swagger/swagger-ui.css">
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/docs-theme.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🏨 Hotel Booking <span class="brand-sub">API</span></div>
+    <nav>
+      <a href="/">← Интерфейс</a>
+      <button id="themeToggle" class="theme-toggle" type="button" aria-label="Переключить тему">
+        <span class="icon-sun">☀️</span><span class="icon-moon">🌙</span>
+        <span id="themeLabel"></span>
+      </button>
+    </nav>
+  </header>
+
+  <div id="swagger-ui"></div>
+
+  <script src="/static/swagger/swagger-ui-bundle.js"></script>
+  <script>
+    const themeLabel = document.getElementById("themeLabel");
+    function applyTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      themeLabel.textContent = theme === "dark" ? "Тёмная" : "Светлая";
+      try { localStorage.setItem("theme", theme); } catch (e) {}
+    }
+    document.getElementById("themeToggle").addEventListener("click", () => {
+      applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+    });
+    applyTheme(document.documentElement.dataset.theme);
+
+    window.ui = SwaggerUIBundle({
+      url: "/openapi.json",
+      dom_id: "#swagger-ui",
+      deepLinking: true,
+      docExpansion: "list",          // группы раскрыты, операции свёрнуты
+      defaultModelsExpandDepth: -1,  // прячем шумный блок Schemas внизу
+      defaultModelExpandDepth: 2,
+      displayRequestDuration: true,
+      tryItOutEnabled: true,         // «Try it out» включён сразу
+      filter: true,
+      syntaxHighlight: { activate: true, theme: "monokai" },
+    });
+  </script>
+</body>
+</html>

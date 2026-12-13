@@ -1,0 +1,158 @@
+/* Swagger UI в стиле проекта: использует те же CSS-переменные, что и styles.css,
+   поэтому одинаково выглядит в светлой и тёмной теме. */
+
+.brand-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 1px 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+#swagger-ui { max-width: 1200px; margin: 0 auto; padding: 8px 24px 48px; }
+
+.swagger-ui,
+.swagger-ui .info .title,
+.swagger-ui .info p,
+.swagger-ui .info li,
+.swagger-ui .opblock-tag,
+.swagger-ui .opblock .opblock-summary-description,
+.swagger-ui .opblock .opblock-section-header h4,
+.swagger-ui .opblock-description-wrapper p,
+.swagger-ui .parameter__name,
+.swagger-ui .parameter__type,
+.swagger-ui .parameter__in,
+.swagger-ui .response-col_status,
+.swagger-ui .response-col_description,
+.swagger-ui .responses-inner h4,
+.swagger-ui .responses-inner h5,
+.swagger-ui table thead tr th,
+.swagger-ui table thead tr td,
+.swagger-ui .tab li,
+.swagger-ui label,
+.swagger-ui .model,
+.swagger-ui .model-title,
+.swagger-ui .prop-type,
+.swagger-ui .renderedMarkdown p,
+.swagger-ui .opblock-summary-path,
+.swagger-ui .opblock-summary-path__deprecated,
+.swagger-ui .btn,
+.swagger-ui .loading-container .loading::after,
+.swagger-ui .scheme-container .schemes > label {
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.swagger-ui .info { margin: 28px 0 12px; }
+.swagger-ui .info .title small { background: var(--accent); }
+.swagger-ui .info .title small pre { color: var(--accent-text); }
+.swagger-ui .info a,
+.swagger-ui a.nostyle,
+.swagger-ui .info .link { color: var(--accent); }
+
+.swagger-ui .scheme-container {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+/* Фильтр по тегам */
+.swagger-ui .filter-container .operation-filter-input {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+/* Группы и операции */
+.swagger-ui .opblock-tag { border-bottom: 1px solid var(--border); }
+.swagger-ui .opblock-tag:hover { background: var(--surface-2); }
+.swagger-ui .opblock {
+  border-radius: 10px;
+  box-shadow: none;
+  background: var(--surface);
+}
+.swagger-ui .opblock .opblock-summary { border-color: transparent; }
+.swagger-ui .opblock .opblock-section-header {
+  background: var(--surface-2);
+  box-shadow: none;
+}
+.swagger-ui .opblock-body,
+.swagger-ui .opblock .tab-header,
+.swagger-ui .responses-wrapper,
+.swagger-ui .table-container { background: var(--surface); }
+
+/* Цвета методов чуть приглушены, чтобы в тёмной теме не «кричали» */
+.swagger-ui .opblock.opblock-get { border-color: #3b82f6; background: color-mix(in srgb, #3b82f6 8%, var(--surface)); }
+.swagger-ui .opblock.opblock-post { border-color: #22a06b; background: color-mix(in srgb, #22a06b 8%, var(--surface)); }
+.swagger-ui .opblock.opblock-put { border-color: #d97706; background: color-mix(in srgb, #d97706 8%, var(--surface)); }
+.swagger-ui .opblock.opblock-delete { border-color: #dc2626; background: color-mix(in srgb, #dc2626 8%, var(--surface)); }
+
+/* Поля ввода */
+.swagger-ui input[type="text"],
+.swagger-ui input[type="email"],
+.swagger-ui input[type="file"],
+.swagger-ui textarea,
+.swagger-ui select,
+.swagger-ui .body-param__text {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.swagger-ui .parameters-col_description input { max-width: 100%; }
+
+/* Кнопки */
+.swagger-ui .btn {
+  border-radius: 8px;
+  border-color: var(--border);
+  background: transparent;
+  box-shadow: none;
+}
+.swagger-ui .btn.execute {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.swagger-ui .btn.cancel { color: var(--danger); border-color: var(--danger); }
+.swagger-ui .try-out__btn { color: var(--text); }
+
+/* Ответы и примеры */
+.swagger-ui .microlight,
+.swagger-ui .highlight-code > .microlight {
+  border-radius: 8px;
+}
+.swagger-ui .response-col_links { color: var(--muted); }
+.swagger-ui .responses-table .response,
+.swagger-ui table tbody tr td { border-color: var(--border); }
+.swagger-ui .model-box { background: var(--surface-2); border-radius: 8px; }
+.swagger-ui .model .property.primitive,
+.swagger-ui .model span,
+.swagger-ui .prop-format { color: var(--muted); }
+
+/* Иконки-стрелки (SVG) в тёмной теме */
+[data-theme="dark"] .swagger-ui svg:not(:root),
+[data-theme="dark"] .swagger-ui .expand-operation svg,
+[data-theme="dark"] .swagger-ui .opblock-control-arrow,
+[data-theme="dark"] .swagger-ui .model-toggle::after {
+  fill: var(--text);
+  filter: none;
+}
+[data-theme="dark"] .swagger-ui .model-toggle::after { filter: invert(1); }
+[data-theme="dark"] .swagger-ui .opblock-tag svg { fill: var(--text); }
+[data-theme="dark"] .swagger-ui .copy-to-clipboard { background: var(--surface-2); }
+[data-theme="dark"] .swagger-ui .copy-to-clipboard button { filter: invert(1); }
+[data-theme="dark"] .swagger-ui .parameter__name.required::after { color: var(--danger); }
+[data-theme="dark"] .swagger-ui .parameter__name.required span { color: var(--danger); }
+
+/* Стрелки у групп (rooms, bookings) и заголовок секции параметров */
+[data-theme="dark"] .swagger-ui .opblock-tag button svg,
+[data-theme="dark"] .swagger-ui .expand-methods svg,
+[data-theme="dark"] .swagger-ui .expand-operation svg { fill: var(--muted); }
+.swagger-ui .opblock .opblock-section-header .tab-header .tab-item.active h4 span::after { background: var(--accent); }
+.swagger-ui .opblock .tab-header,
+.swagger-ui .opblock .opblock-section-header > .tab-header { background: transparent; }

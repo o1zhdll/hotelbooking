@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hotel Booking</title>
+  <script>
+    // Тема и язык ставятся до отрисовки страницы, чтобы не было «вспышки».
+    (function () {
+      let theme = null, lang = null;
+      try { theme = localStorage.getItem("theme"); lang = localStorage.getItem("lang"); } catch (e) {}
+      const prefersDark = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = theme || (prefersDark ? "dark" : "light");
+      document.documentElement.lang = lang || ((navigator.language || "ru").startsWith("ru") ? "ru" : "en");
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🏨 Hotel Booking</div>
+    <nav>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" data-lang="ru">RU</button>
+        <button type="button" data-lang="en">EN</button>
+      </div>
+      <button id="themeToggle" class="theme-toggle" type="button" data-i18n-aria="theme.toggle">
+        <span class="icon-sun">☀️</span><span class="icon-moon">🌙</span>
+        <span id="themeLabel"></span>
+      </button>
+    </nav>
+  </header>
+
+  <main class="grid">
+    <!-- Номера -->
+    <section class="card">
+      <h2 data-i18n="rooms.title"></h2>
+      <form id="roomForm" class="row">
+        <select name="type">
+          <option value="standard" data-i18n="rooms.type.standard"></option>
+          <option value="deluxe" data-i18n="rooms.type.deluxe"></option>
+          <option value="suite" data-i18n="rooms.type.suite"></option>
+        </select>
+        <input name="number" data-i18n-placeholder="rooms.number" required>
+        <input name="base_rate" type="number" min="1" data-i18n-placeholder="rooms.rate" required>
+        <button type="submit" data-i18n="rooms.add"></button>
+      </form>
+      <button id="seedBtn" class="ghost" type="button" data-i18n="rooms.seed"></button>
+      <div id="rooms" class="list"></div>
+    </section>
+
+    <!-- Бронирование -->
+    <section class="card">
+      <h2 data-i18n="booking.title"></h2>
+      <form id="bookingForm" class="stack">
+        <label><span data-i18n="booking.room"></span> <select name="room_id" id="roomSelect" required></select></label>
+        <div class="row">
+          <label><span data-i18n="booking.checkIn"></span> <input type="date" name="check_in" required></label>
+          <label><span data-i18n="booking.checkOut"></span> <input type="date" name="check_out" required></label>
+          <label><span data-i18n="booking.guests"></span> <input type="number" name="guests_count" min="1" value="1" required></label>
+        </div>
+        <label><span data-i18n="booking.name"></span> <input name="full_name" value="Olzhas Nurlanov" required></label>
+        <div class="row">
+          <label>Email <input type="email" name="email" value="olzhas@example.com" required></label>
+          <label><span data-i18n="booking.phone"></span> <input name="phone" value="+77011234567" required></label>
+        </div>
+        <label><span data-i18n="booking.tariff"></span> <select name="pricing_strategy" id="strategySelect"></select></label>
+        <fieldset>
+          <legend data-i18n="booking.extras"></legend>
+          <div id="extras" class="chips"></div>
+        </fieldset>
+        <div class="row">
+          <button type="button" id="quoteBtn" class="ghost" data-i18n="booking.quote"></button>
+          <button type="submit" data-i18n="booking.submit"></button>
+        </div>
+      </form>
+      <div id="quote" class="quote hidden"></div>
+    </section>
+
+    <!-- Брони -->
+    <section class="card wide">
+      <h2 data-i18n="bookings.title"></h2>
+      <div id="bookings" class="list"></div>
+    </section>
+
+    <!-- Уведомления -->
+    <section class="card wide">
+      <h2><span data-i18n="notifications.title"></span> <small>(Observer)</small></h2>
+      <div id="notifications" class="list"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/i18n.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
