@@ -303,6 +303,8 @@ $("categories").addEventListener("click", (e) => {
   updateQuote();
 });
 
+const PRICE_FIELDS = new Set(["check_in", "check_out", "guests_count", "stay_type", "extras"]);
+
 form.addEventListener("change", async (e) => {
   if (["check_in", "check_out", "guests_count"].includes(e.target.name)) {
     if (e.target.name === "check_in" && formValue("check_out") <= formValue("check_in")) {
@@ -313,7 +315,9 @@ form.addEventListener("change", async (e) => {
     await loadAvailability();
   }
   if (e.target.name === "stay_type") renderCategories();
-  updateQuote();
+  // Имя, email и телефон на цену не влияют: пересчёт по ним блокировал кнопку
+  // ровно в момент клика по «Забронировать» (поле теряет фокус → change)
+  if (PRICE_FIELDS.has(e.target.name)) updateQuote();
 });
 form.addEventListener("input", (e) => {
   if (["full_name", "email", "phone"].includes(e.target.name)) renderSummary();
@@ -321,6 +325,9 @@ form.addEventListener("input", (e) => {
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
+  const btn = $("bookBtn");
+  if (btn.disabled) return;
+  btn.disabled = true;
   try {
     await post("/bookings", payload());
     toast(t("booking.created"));
@@ -332,6 +339,7 @@ form.addEventListener("submit", async (e) => {
   } catch (err) {
     toast(err.message, true);
     await refresh();
+    renderSummary(); // вернуть кнопку в рабочее состояние
   }
 });
 

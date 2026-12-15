@@ -49,6 +49,16 @@ def create_app(today: Callable[[], date] = date.today, database_path: str | None
     app.include_router(routes_rooms.router)
     app.include_router(routes_bookings.router)
 
+    @app.middleware("http")
+    async def no_stale_frontend(request: Request, call_next):
+        # Браузер обязан перепроверять страницу и скрипты у сервера (по ETag),
+        # иначе после обновления проекта Chrome может показывать старую версию из кэша
+        response = await call_next(request)
+        path = request.url.path
+        if path in ("/", "/docs") or path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", include_in_schema=False)

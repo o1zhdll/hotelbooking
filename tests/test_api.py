@@ -170,3 +170,8 @@ def test_docs_served_locally(client):
     assert page.status_code == 200
     assert "/static/swagger/swagger-ui-bundle.js" in page.text
     assert client.get("/openapi.json").status_code == 200
+
+
+def test_frontend_is_not_cached_stale(client):
+    for path in ("/", "/docs", "/static/app.js"):
+        assert client.get(path).headers["cache-control"] == "no-cache"
