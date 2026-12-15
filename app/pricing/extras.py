@@ -24,16 +24,17 @@ class PriceComponent(ABC):
 class StayPrice(PriceComponent):
     """Базовый компонент: стоимость проживания, посчитанная стратегией."""
 
-    def __init__(self, amount: Decimal, nights: int, strategy_name: str) -> None:
+    def __init__(self, amount: Decimal, nights: int, strategy_name: str, unit: str = "night") -> None:
         self._amount = amount
         self._nights = nights
         self._strategy = strategy_name
+        self._unit = unit
 
     def total(self) -> Decimal:
         return self._amount
 
     def breakdown(self) -> list[str]:
-        return [f"Stay {self._nights} night(s) [{self._strategy}]: {self._amount}"]
+        return [f"Stay {self._nights} {self._unit}(s) [{self._strategy}]: {self._amount}"]
 
 
 class ExtraDecorator(PriceComponent, ABC):

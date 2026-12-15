@@ -36,23 +36,27 @@ classDiagram
         capacity
         amenities
     }
-    class StandardRoom
+    class ComfortRoom
+    class SuperiorRoom
     class DeluxeRoom
-    class SuiteRoom
-    Room <|-- StandardRoom
+    class PresidentialSuite
+    Room <|-- ComfortRoom
+    Room <|-- SuperiorRoom
     Room <|-- DeluxeRoom
-    Room <|-- SuiteRoom
+    Room <|-- PresidentialSuite
     class RoomCreator {
         <<abstract>>
         +create_room()* Room
         +register() Room
     }
-    RoomCreator <|-- StandardRoomCreator
+    RoomCreator <|-- ComfortRoomCreator
+    RoomCreator <|-- SuperiorRoomCreator
     RoomCreator <|-- DeluxeRoomCreator
-    RoomCreator <|-- SuiteRoomCreator
-    StandardRoomCreator ..> StandardRoom : creates
+    RoomCreator <|-- PresidentialSuiteCreator
+    ComfortRoomCreator ..> ComfortRoom : creates
+    SuperiorRoomCreator ..> SuperiorRoom : creates
     DeluxeRoomCreator ..> DeluxeRoom : creates
-    SuiteRoomCreator ..> SuiteRoom : creates
+    PresidentialSuiteCreator ..> PresidentialSuite : creates
 ```
 
 ## 3. State — жизненный цикл брони

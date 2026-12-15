@@ -12,6 +12,7 @@ from app.api.schemas import (
     error_responses,
 )
 from app.domain.booking import Guest
+from app.domain.stay import StayType
 from app.payments.adapters import available_providers
 from app.pricing.extras import EXTRAS
 from app.pricing.strategies import available_strategies
@@ -22,7 +23,8 @@ router = APIRouter(tags=["bookings"], responses=error_responses(404, 422))
 
 def _to_draft(body: BookingCreate) -> BookingDraft:
     return BookingDraft(
-        room_id=body.room_id,
+        room_type=body.room_type,
+        stay_type=body.stay_type,
         guest=Guest(full_name=body.guest.full_name, email=body.guest.email, phone=body.guest.phone),
         check_in=body.check_in,
         check_out=body.check_out,
@@ -39,6 +41,7 @@ def options() -> dict[str, list[str]]:
         "pricing_strategies": available_strategies(),
         "extras": sorted(EXTRAS),
         "payment_providers": available_providers(),
+        "stay_types": [s.value for s in StayType],
     }
 
 

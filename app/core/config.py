@@ -32,6 +32,7 @@ class Settings:
         self.app_name: str = os.getenv("APP_NAME", "Hotel Booking API")
         self.currency: str = os.getenv("CURRENCY", "KZT")
         self.database_path: str = os.getenv("DATABASE_PATH", "hotel.db")
+        self.day_rate_multiplier: Decimal = Decimal(os.getenv("DAY_RATE_MULTIPLIER", "2.2"))
         self.max_stay_nights: int = int(os.getenv("MAX_STAY_NIGHTS", "30"))
         self.weekend_markup: Decimal = Decimal(os.getenv("WEEKEND_MARKUP", "0.20"))
         self.high_season_markup: Decimal = Decimal(os.getenv("HIGH_SEASON_MARKUP", "0.30"))

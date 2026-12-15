@@ -32,60 +32,73 @@
     </nav>
   </header>
 
-  <main class="grid">
-    <!-- Номера -->
-    <section class="card">
-      <h2 data-i18n="rooms.title"></h2>
-      <form id="roomForm" class="row">
-        <select name="type">
-          <option value="standard" data-i18n="rooms.type.standard"></option>
-          <option value="deluxe" data-i18n="rooms.type.deluxe"></option>
-          <option value="suite" data-i18n="rooms.type.suite"></option>
-        </select>
-        <input name="number" data-i18n-placeholder="rooms.number" required>
-        <input name="base_rate" type="number" min="1" data-i18n-placeholder="rooms.rate" required>
-        <button type="submit" data-i18n="rooms.add"></button>
-      </form>
-      <button id="seedBtn" class="ghost" type="button" data-i18n="rooms.seed"></button>
-      <div id="rooms" class="list"></div>
+  <main class="page">
+    <!-- Занятость на сегодня -->
+    <section class="card occupancy">
+      <div class="occupancy-head">
+        <div>
+          <div class="eyebrow" id="todayLabel"></div>
+          <div class="big-number"><span id="todayFree">–</span> <span class="of" id="todayOf"></span></div>
+        </div>
+        <div class="occupancy-legend">
+          <span><i class="dot busy"></i><span data-i18n="occ.busy"></span>: <b id="todayBusy">–</b></span>
+          <span><i class="dot free"></i><span data-i18n="occ.free"></span>: <b id="todayFreeShort">–</b></span>
+        </div>
+      </div>
+      <div class="bar"><div class="bar-fill" id="todayBar"></div></div>
+      <div class="cat-stats" id="todayCats"></div>
     </section>
 
     <!-- Бронирование -->
     <section class="card">
       <h2 data-i18n="booking.title"></h2>
-      <form id="bookingForm" class="stack">
-        <label><span data-i18n="booking.room"></span> <select name="room_id" id="roomSelect" required></select></label>
+
+      <form id="bookingForm" class="stack" novalidate>
+        <div class="step"><span class="step-num">1</span><span data-i18n="step.when"></span></div>
         <div class="row">
           <label><span data-i18n="booking.checkIn"></span> <input type="date" name="check_in" required></label>
           <label><span data-i18n="booking.checkOut"></span> <input type="date" name="check_out" required></label>
-          <label><span data-i18n="booking.guests"></span> <input type="number" name="guests_count" min="1" value="1" required></label>
+          <label class="narrow"><span data-i18n="booking.guests"></span>
+            <input type="number" name="guests_count" min="1" max="4" value="1" required></label>
         </div>
-        <label><span data-i18n="booking.name"></span> <input name="full_name" value="Olzhas Nurlanov" required></label>
+        <div class="segmented" role="radiogroup">
+          <label><input type="radio" name="stay_type" value="night" checked>
+            <span><b data-i18n="stay.night"></b><small>20:00 → 10:00</small></span></label>
+          <label><input type="radio" name="stay_type" value="day">
+            <span><b data-i18n="stay.day"></b><small>12:00 → 12:00</small></span></label>
+        </div>
+
+        <div class="step"><span class="step-num">2</span><span data-i18n="step.category"></span></div>
+        <div class="categories" id="categories"></div>
+
+        <div class="step"><span class="step-num">3</span><span data-i18n="step.guest"></span></div>
         <div class="row">
-          <label>Email <input type="email" name="email" value="olzhas@example.com" required></label>
-          <label><span data-i18n="booking.phone"></span> <input name="phone" value="+77011234567" required></label>
+          <label><span data-i18n="booking.name"></span> <input name="full_name" autocomplete="name" required></label>
+          <label>Email <input type="email" name="email" autocomplete="email" required></label>
+          <label><span data-i18n="booking.phone"></span>
+            <input name="phone" autocomplete="tel" placeholder="+7 701 123 45 67" required></label>
         </div>
-        <label><span data-i18n="booking.tariff"></span> <select name="pricing_strategy" id="strategySelect"></select></label>
         <fieldset>
           <legend data-i18n="booking.extras"></legend>
           <div id="extras" class="chips"></div>
         </fieldset>
-        <div class="row">
-          <button type="button" id="quoteBtn" class="ghost" data-i18n="booking.quote"></button>
-          <button type="submit" data-i18n="booking.submit"></button>
+
+        <div class="summary">
+          <div id="summary" class="summary-text"></div>
+          <button type="submit" id="bookBtn" data-i18n="booking.submit"></button>
         </div>
+        <p class="hint" data-i18n="booking.roomHint"></p>
       </form>
-      <div id="quote" class="quote hidden"></div>
     </section>
 
     <!-- Брони -->
-    <section class="card wide">
+    <section class="card">
       <h2 data-i18n="bookings.title"></h2>
       <div id="bookings" class="list"></div>
     </section>
 
     <!-- Уведомления -->
-    <section class="card wide">
+    <section class="card">
       <h2><span data-i18n="notifications.title"></span> <small>(Observer)</small></h2>
       <div id="notifications" class="list"></div>
     </section>

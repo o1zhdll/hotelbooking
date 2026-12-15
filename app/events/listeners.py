@@ -8,11 +8,15 @@ from app.events.event_bus import DomainEvent, EventListener, EventType
 
 _MESSAGES: dict[EventType, str] = {
     EventType.BOOKING_CREATED: "Your booking #{id} is created and awaits payment.",
-    EventType.BOOKING_CONFIRMED: "Payment received. Booking #{id} is confirmed.",
+    EventType.BOOKING_CONFIRMED: "Payment received. Booking #{id} is confirmed. Your room: {room}.",
     EventType.BOOKING_CANCELLED: "Booking #{id} has been cancelled.",
     EventType.GUEST_CHECKED_IN: "Welcome! You are checked in (booking #{id}).",
     EventType.GUEST_CHECKED_OUT: "Thank you for staying with us (booking #{id}).",
 }
+
+
+def _message(event: DomainEvent) -> str:
+    return _MESSAGES[event.type].format(id=event.booking_id, room=event.payload.get("room") or "—")
 
 
 @dataclass(frozen=True)
@@ -21,6 +25,8 @@ class Notification:
     recipient: str
     message: str
     event: str
+    booking_id: int
+    room: str | None = None
 
 
 class NotificationOutbox:
@@ -45,8 +51,10 @@ class EmailNotifier(EventListener):
             Notification(
                 channel="email",
                 recipient=event.payload["email"],
-                message=_MESSAGES[event.type].format(id=event.booking_id),
+                message=_message(event),
                 event=event.type.value,
+                booking_id=event.booking_id,
+                room=event.payload.get("room"),
             )
         )
 
@@ -62,8 +70,10 @@ class SmsNotifier(EventListener):
             Notification(
                 channel="sms",
                 recipient=event.payload["phone"],
-                message=_MESSAGES[event.type].format(id=event.booking_id),
+                message=_message(event),
                 event=event.type.value,
+                booking_id=event.booking_id,
+                room=event.payload.get("room"),
             )
         )
 

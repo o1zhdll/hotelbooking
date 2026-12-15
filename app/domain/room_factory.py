@@ -2,10 +2,10 @@
 Паттерн: FACTORY METHOD (порождающий).
 
 RoomCreator объявляет фабричный метод create_room(); каждый подкласс решает,
-какой конкретный класс номера создать. Клиент (сервис) работает только
-с абстракциями RoomCreator и Room и не знает о конкретных классах.
+какой конкретный класс номера создать. Клиент (сервис, загрузка из базы,
+начальное заполнение отеля) работает только с абстракциями RoomCreator и Room.
 
-Новый тип номера добавляется новой парой Room + RoomCreator и одной строкой
+Новая категория добавляется новой парой Room + RoomCreator и одной строкой
 в реестре. Существующий код не меняется (принцип открытости/закрытости, OCP).
 """
 
@@ -14,7 +14,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from decimal import Decimal
 
-from app.domain.room import DeluxeRoom, Room, RoomType, StandardRoom, SuiteRoom
+from app.domain.room import ComfortRoom, DeluxeRoom, PresidentialSuite, Room, RoomType, SuperiorRoom
 
 
 class RoomCreator(ABC):
@@ -29,9 +29,14 @@ class RoomCreator(ABC):
         return self.create_room(number.strip().upper(), base_rate)
 
 
-class StandardRoomCreator(RoomCreator):
+class ComfortRoomCreator(RoomCreator):
     def create_room(self, number: str, base_rate: Decimal) -> Room:
-        return StandardRoom(number=number, base_rate=base_rate)
+        return ComfortRoom(number=number, base_rate=base_rate)
+
+
+class SuperiorRoomCreator(RoomCreator):
+    def create_room(self, number: str, base_rate: Decimal) -> Room:
+        return SuperiorRoom(number=number, base_rate=base_rate)
 
 
 class DeluxeRoomCreator(RoomCreator):
@@ -39,15 +44,16 @@ class DeluxeRoomCreator(RoomCreator):
         return DeluxeRoom(number=number, base_rate=base_rate)
 
 
-class SuiteRoomCreator(RoomCreator):
+class PresidentialSuiteCreator(RoomCreator):
     def create_room(self, number: str, base_rate: Decimal) -> Room:
-        return SuiteRoom(number=number, base_rate=base_rate)
+        return PresidentialSuite(number=number, base_rate=base_rate)
 
 
 _CREATORS: dict[RoomType, RoomCreator] = {
-    RoomType.STANDARD: StandardRoomCreator(),
+    RoomType.COMFORT: ComfortRoomCreator(),
+    RoomType.SUPERIOR: SuperiorRoomCreator(),
     RoomType.DELUXE: DeluxeRoomCreator(),
-    RoomType.SUITE: SuiteRoomCreator(),
+    RoomType.PRESIDENTIAL: PresidentialSuiteCreator(),
 }
 
 

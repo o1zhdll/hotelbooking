@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.exceptions import ValidationError
+from app.domain.allocation import RoomAllocationStrategy
 from app.domain.room import RoomType
 from app.events.event_bus import EventBus
 from app.main import create_app
@@ -19,18 +20,21 @@ from app.validation.chain import Validator
 from tests.conftest import TODAY
 
 
-def _facade(db: Database, validator: Validator | None = None) -> BookingFacade:
+def _facade(
+    db: Database, validator: Validator | None = None, allocation: RoomAllocationStrategy | None = None
+) -> BookingFacade:
     return BookingFacade(
         rooms=SqliteRoomRepository(db),
         bookings=SqliteBookingRepository(db),
         events=EventBus(),
         today=lambda: TODAY,
         validator=validator,
+        allocation=allocation,
     )
 
 
-def _draft(guest, room_id=1, check_in=date(2027, 1, 10), check_out=date(2027, 1, 13)):
-    return BookingDraft(room_id=room_id, guest=guest, check_in=check_in, check_out=check_out)
+def _draft(guest, check_in=date(2027, 1, 10), check_out=date(2027, 1, 13)):
+    return BookingDraft(room_type=RoomType.COMFORT, guest=guest, check_in=check_in, check_out=check_out)
 
 
 @pytest.fixture
@@ -41,14 +45,14 @@ def db(db_path) -> Database:
 @pytest.fixture
 def facade(db) -> BookingFacade:
     f = _facade(db)
-    f.add_room(RoomType.STANDARD, "101", Decimal("20000"))
+    f.add_room(RoomType.COMFORT, "101", Decimal("20000"))  # в этих тестах в отеле один номер
     return f
 
 
 # ---------- Основной сценарий ----------
 def test_second_booking_same_dates_rejected(facade, guest):
     facade.create_booking(_draft(guest))
-    with pytest.raises(ValidationError, match="already booked"):
+    with pytest.raises(ValidationError, match="No Comfort rooms available"):
         facade.create_booking(_draft(guest, check_in=date(2027, 1, 12), check_out=date(2027, 1, 15)))
 
 
@@ -102,9 +106,19 @@ class _AlwaysPass(Validator):
         return None
 
 
+class _IgnoreAvailability(RoomAllocationStrategy):
+    """«Сломанный» подбор номера: всегда отдаёт первый номер, даже занятый."""
+
+    def choose(self, rooms, bookings_by_room, check_in, check_out):
+        return rooms[0]
+
+    def pick(self, free_rooms, bookings_by_room, check_in, check_out):
+        return free_rooms[0]
+
+
 def test_database_trigger_blocks_overlap_even_without_code_checks(db, guest):
-    facade = _facade(db, validator=_AlwaysPass())
-    facade.add_room(RoomType.STANDARD, "101", Decimal("20000"))
+    facade = _facade(db, validator=_AlwaysPass(), allocation=_IgnoreAvailability())
+    facade.add_room(RoomType.COMFORT, "101", Decimal("20000"))
     facade.create_booking(_draft(guest))
     with pytest.raises(ValidationError, match="already booked"):
         facade.create_booking(_draft(guest))
@@ -114,9 +128,10 @@ def test_raw_sql_insert_is_rejected(db, facade, guest):
     facade.create_booking(_draft(guest))
     with sqlite3.connect(db.path) as conn, pytest.raises(sqlite3.IntegrityError, match="ROOM_ALREADY_BOOKED"):
         conn.execute(
-            """INSERT INTO bookings (room_id, guest_name, guest_email, guest_phone, check_in, check_out,
+            """INSERT INTO bookings (room_id, room_type, guest_name, guest_email, guest_phone,
+                   check_in, check_out,
                    guests_count, pricing_strategy, total_price)
-               VALUES (1, 'Hacker', 'h@x.kz', '+77000000000',
+               VALUES (1, 'comfort', 'Hacker', 'h@x.kz', '+77000000000',
                        '2027-01-11', '2027-01-12', 1, 'standard', '1')"""
         )
 
@@ -124,18 +139,47 @@ def test_raw_sql_insert_is_rejected(db, facade, guest):
 def test_database_rejects_bad_dates(db, facade):
     with sqlite3.connect(db.path) as conn, pytest.raises(sqlite3.IntegrityError):
         conn.execute(
-            """INSERT INTO bookings (room_id, guest_name, guest_email, guest_phone, check_in, check_out,
+            """INSERT INTO bookings (room_id, room_type, guest_name, guest_email, guest_phone,
+                   check_in, check_out,
                    guests_count, pricing_strategy, total_price)
-               VALUES (1, 'X', 'x@x.kz', '+77000000000', '2027-01-12', '2027-01-10', 1, 'standard', '1')"""
+               VALUES (1, 'comfort', 'X', 'x@x.kz', '+77000000000',
+                       '2027-01-12', '2027-01-10', 1, 'standard', '1')"""
         )
+
+
+def test_parallel_requests_fill_exactly_available_rooms(db, facade, guest):
+    """3 номера, 12 одновременных запросов — успешны ровно 3, каждому достался свой номер."""
+    facade.add_room(RoomType.COMFORT, "102", Decimal("20000"))
+    facade.add_room(RoomType.COMFORT, "103", Decimal("20000"))
+    barrier = threading.Barrier(12)
+    rooms: list[str] = []
+    lock = threading.Lock()
+
+    def worker():
+        f = _facade(db)
+        barrier.wait()
+        try:
+            booking = f.create_booking(_draft(guest))
+        except ValidationError:
+            return
+        with lock:
+            rooms.append(booking.room_number)
+
+    threads = [threading.Thread(target=worker) for _ in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert sorted(rooms) == ["101", "102", "103"]
 
 
 # ---------- Данные переживают перезапуск ----------
 def test_data_survives_restart(db_path, guest_json):
     first = TestClient(create_app(today=lambda: TODAY, database_path=db_path))
-    room = first.post("/rooms", json={"type": "suite", "number": "301", "base_rate": 60000}).json()
     body = {
-        "room_id": room["id"],
+        "room_type": "presidential",
+        "stay_type": "day",
         "guest": guest_json,
         "check_in": "2027-01-10",
         "check_out": "2027-01-12",
@@ -143,13 +187,23 @@ def test_data_survives_restart(db_path, guest_json):
         "extras": ["breakfast"],
     }
     booking = first.post("/bookings", json=body).json()
-    first.post(f"/bookings/{booking['id']}/pay", json={"provider": "kaspi"})
+    paid = first.post(f"/bookings/{booking['id']}/pay", json={"provider": "kaspi"}).json()
 
     restarted = TestClient(create_app(today=lambda: TODAY, database_path=db_path))
+    assert len(restarted.get("/rooms").json()) == 60  # номера не задвоились при повторном запуске
     saved = restarted.get(f"/bookings/{booking['id']}").json()
     assert saved["status"] == "confirmed"
-    assert saved["extras"] == ["breakfast"]
+    assert saved["room_number"] == paid["room_number"] == "701"
+    assert saved["stay_type"] == "day"
     assert saved["total_price"] == booking["total_price"]
-    assert restarted.get("/rooms").json()[0]["type"] == "suite"
-    # и после перезапуска повторная бронь всё так же запрещена
+    # и после перезапуска единственный люкс всё так же занят
     assert restarted.post("/bookings", json=body).status_code == 422
+
+
+def test_old_database_is_recreated(db_path):
+    """Файл базы от старой версии проекта (другие категории) пересоздаётся автоматически."""
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("CREATE TABLE rooms (id INTEGER PRIMARY KEY, number TEXT, type TEXT, base_rate TEXT)")
+        conn.execute("INSERT INTO rooms (number, type, base_rate) VALUES ('101', 'standard', '20000')")
+    client = TestClient(create_app(today=lambda: TODAY, database_path=db_path))
+    assert len(client.get("/rooms").json()) == 60

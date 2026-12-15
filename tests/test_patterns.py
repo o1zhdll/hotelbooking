@@ -7,10 +7,12 @@ import pytest
 
 from app.core.config import Settings
 from app.core.exceptions import InvalidTransitionError, ValidationError
+from app.domain.allocation import BestFitAllocation, FirstFreeAllocation
 from app.domain.booking_builder import BookingBuilder
 from app.domain.booking_states import BookingStatus
-from app.domain.room import DeluxeRoom, RoomType, StandardRoom, SuiteRoom
+from app.domain.room import ComfortRoom, DeluxeRoom, PresidentialSuite, RoomType, SuperiorRoom
 from app.domain.room_factory import get_room_creator
+from app.domain.stay import StayType
 from app.events.event_bus import DomainEvent, EventBus, EventListener, EventType
 from app.payments.adapters import GlobalPayAdapter, KaspiPayAdapter
 from app.payments.gateway import PaymentRequest
@@ -36,7 +38,12 @@ def test_settings_is_singleton():
 # ---------- Factory Method ----------
 @pytest.mark.parametrize(
     "room_type, cls, capacity",
-    [(RoomType.STANDARD, StandardRoom, 2), (RoomType.DELUXE, DeluxeRoom, 3), (RoomType.SUITE, SuiteRoom, 4)],
+    [
+        (RoomType.COMFORT, ComfortRoom, 2),
+        (RoomType.SUPERIOR, SuperiorRoom, 3),
+        (RoomType.DELUXE, DeluxeRoom, 3),
+        (RoomType.PRESIDENTIAL, PresidentialSuite, 4),
+    ],
 )
 def test_factory_method_creates_right_room(room_type, cls, capacity):
     room = get_room_creator(room_type).register(" 101a ", RATE)
@@ -47,14 +54,15 @@ def test_factory_method_creates_right_room(room_type, cls, capacity):
 
 def test_factory_rejects_non_positive_rate():
     with pytest.raises(ValueError):
-        get_room_creator(RoomType.STANDARD).register("1", Decimal("0"))
+        get_room_creator(RoomType.COMFORT).register("1", Decimal("0"))
 
 
 # ---------- Builder ----------
 def test_builder_builds_booking(guest):
     booking = (
         BookingBuilder()
-        .for_room(1)
+        .in_category(RoomType.DELUXE)
+        .with_stay_type(StayType.DAY)
         .for_guest(guest)
         .stay(date(2027, 1, 10), date(2027, 1, 12))
         .with_guests(2)
@@ -63,12 +71,14 @@ def test_builder_builds_booking(guest):
         .build()
     )
     assert booking.nights == 2
+    assert booking.stay_type is StayType.DAY
+    assert booking.room_id is None  # номер подбирает система, а не билдер
     assert booking.extras == ("breakfast",)
     assert booking.status is BookingStatus.PENDING
 
 
 def test_builder_requires_mandatory_fields():
-    with pytest.raises(ValueError, match="room, guest"):
+    with pytest.raises(ValueError, match="category, guest"):
         BookingBuilder().stay(date(2027, 1, 1), date(2027, 1, 2)).build()
 
 
@@ -159,7 +169,13 @@ def test_unsubscribe():
 
 # ---------- State ----------
 def _booking(guest):
-    return BookingBuilder().for_room(1).for_guest(guest).stay(date(2027, 1, 10), date(2027, 1, 12)).build()
+    return (
+        BookingBuilder()
+        .in_category(RoomType.COMFORT)
+        .for_guest(guest)
+        .stay(date(2027, 1, 10), date(2027, 1, 12))
+        .build()
+    )
 
 
 def test_full_lifecycle(guest):
@@ -197,10 +213,10 @@ TODAY = date(2027, 1, 4)
 
 
 def _ctx(guest, check_in, check_out, guests=1, room=None):
-    room = room or StandardRoom(number="101", base_rate=RATE, id=1)
+    room = room or ComfortRoom(number="101", base_rate=RATE, id=1)
     booking = (
         BookingBuilder()
-        .for_room(room.id)
+        .in_category(room.room_type)
         .for_guest(guest)
         .stay(check_in, check_out)
         .with_guests(guests)
@@ -226,8 +242,50 @@ def test_chain_rejects_invalid(guest, check_in, check_out, guests, message):
 
 def test_chain_detects_overlap(guest):
     repo = InMemoryBookingRepository()
-    repo.add(_ctx(guest, date(2027, 1, 10), date(2027, 1, 15)).booking)
+    existing = _ctx(guest, date(2027, 1, 10), date(2027, 1, 15)).booking
+    existing.assign_room(1, "101")
+    repo.add(existing)
     chain = build_validation_chain(repo)
     with pytest.raises(ValidationError, match="already booked"):
         chain.validate(_ctx(guest, date(2027, 1, 14), date(2027, 1, 16)))
     chain.validate(_ctx(guest, date(2027, 1, 15), date(2027, 1, 17)))  # выезд в день заезда — ок
+
+
+# ---------- Stay type: «Ночь» и «Сутки» ----------
+def test_day_rate_is_2_2_times_night():
+    assert StayType.NIGHT.multiplier() == Decimal("1")
+    assert StayType.DAY.multiplier() == Decimal("2.2")
+    assert (StayType.NIGHT.check_in_time, StayType.NIGHT.check_out_time) == ("20:00", "10:00")
+    assert (StayType.DAY.check_in_time, StayType.DAY.check_out_time) == ("12:00", "12:00")
+
+
+# ---------- Strategy: подбор номера ----------
+def _rooms(*numbers):
+    return [ComfortRoom(number=n, base_rate=RATE, id=i) for i, n in enumerate(numbers, start=1)]
+
+
+def _booked(guest, room_id, check_in, check_out):
+    b = BookingBuilder().in_category(RoomType.COMFORT).for_guest(guest).stay(check_in, check_out).build()
+    b.assign_room(room_id, str(room_id))
+    return b
+
+
+def test_first_free_takes_lowest_free_number(guest):
+    rooms = _rooms("101", "102", "103")
+    taken = {1: [_booked(guest, 1, date(2027, 1, 10), date(2027, 1, 12))]}
+    chosen = FirstFreeAllocation().choose(rooms, taken, date(2027, 1, 11), date(2027, 1, 13))
+    assert chosen.number == "102"
+
+
+def test_best_fit_fills_gaps(guest):
+    """Бронь на 12–14 лучше поставить в 102, где она стыкуется с бронью 10–12, чем в пустой 101."""
+    rooms = _rooms("101", "102")
+    taken = {2: [_booked(guest, 2, date(2027, 1, 10), date(2027, 1, 12))]}
+    chosen = BestFitAllocation().choose(rooms, taken, date(2027, 1, 12), date(2027, 1, 14))
+    assert chosen.number == "102"
+
+
+def test_allocation_returns_none_when_full(guest):
+    rooms = _rooms("101")
+    taken = {1: [_booked(guest, 1, date(2027, 1, 10), date(2027, 1, 12))]}
+    assert BestFitAllocation().choose(rooms, taken, date(2027, 1, 11), date(2027, 1, 12)) is None

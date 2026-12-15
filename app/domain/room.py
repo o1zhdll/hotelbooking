@@ -9,9 +9,10 @@ from enum import StrEnum
 
 
 class RoomType(StrEnum):
-    STANDARD = "standard"
+    COMFORT = "comfort"
+    SUPERIOR = "superior"
     DELUXE = "deluxe"
-    SUITE = "suite"
+    PRESIDENTIAL = "presidential"
 
 
 @dataclass
@@ -26,6 +27,11 @@ class Room(ABC):
 
     @property
     @abstractmethod
+    def title(self) -> str:
+        """Название категории для гостя."""
+
+    @property
+    @abstractmethod
     def capacity(self) -> int: ...
 
     @property
@@ -34,10 +40,14 @@ class Room(ABC):
 
 
 @dataclass
-class StandardRoom(Room):
+class ComfortRoom(Room):
     @property
     def room_type(self) -> RoomType:
-        return RoomType.STANDARD
+        return RoomType.COMFORT
+
+    @property
+    def title(self) -> str:
+        return "Comfort"
 
     @property
     def capacity(self) -> int:
@@ -45,7 +55,26 @@ class StandardRoom(Room):
 
     @property
     def amenities(self) -> tuple[str, ...]:
-        return ("wifi", "tv")
+        return ("wifi", "tv", "shower")
+
+
+@dataclass
+class SuperiorRoom(Room):
+    @property
+    def room_type(self) -> RoomType:
+        return RoomType.SUPERIOR
+
+    @property
+    def title(self) -> str:
+        return "Superior"
+
+    @property
+    def capacity(self) -> int:
+        return 3
+
+    @property
+    def amenities(self) -> tuple[str, ...]:
+        return ("wifi", "smart_tv", "minibar", "work_desk")
 
 
 @dataclass
@@ -55,19 +84,27 @@ class DeluxeRoom(Room):
         return RoomType.DELUXE
 
     @property
+    def title(self) -> str:
+        return "Deluxe"
+
+    @property
     def capacity(self) -> int:
         return 3
 
     @property
     def amenities(self) -> tuple[str, ...]:
-        return ("wifi", "tv", "minibar", "city_view")
+        return ("wifi", "smart_tv", "minibar", "mountain_view", "bathtub")
 
 
 @dataclass
-class SuiteRoom(Room):
+class PresidentialSuite(Room):
     @property
     def room_type(self) -> RoomType:
-        return RoomType.SUITE
+        return RoomType.PRESIDENTIAL
+
+    @property
+    def title(self) -> str:
+        return "Presidential Suite"
 
     @property
     def capacity(self) -> int:
@@ -75,4 +112,4 @@ class SuiteRoom(Room):
 
     @property
     def amenities(self) -> tuple[str, ...]:
-        return ("wifi", "tv", "minibar", "jacuzzi", "living_room")
+        return ("wifi", "smart_tv", "minibar", "jacuzzi", "living_room", "panoramic_view", "butler")

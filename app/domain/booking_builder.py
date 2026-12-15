@@ -1,13 +1,14 @@
 """
 Паттерн: BUILDER (порождающий).
 
-У брони много параметров: обязательные (номер, гость, даты) и необязательные
-(доп. услуги, стратегия цены). Конструктор с десятком аргументов плохо читается,
+У брони много параметров: обязательные (категория, гость, даты) и необязательные
+(тариф «Ночь»/«Сутки», доп. услуги, стратегия цены). Конструктор с десятком аргументов плохо читается,
 поэтому BookingBuilder собирает объект пошагово через fluent-интерфейс
 и проверяет обязательные поля в build().
 
     booking = (BookingBuilder()
-               .for_room(1)
+               .in_category(RoomType.COMFORT)
+               .with_stay_type(StayType.DAY)
                .for_guest(guest)
                .stay(date(2027, 1, 10), date(2027, 1, 15))
                .with_guests(2)
@@ -20,20 +21,27 @@ from __future__ import annotations
 from datetime import date
 
 from app.domain.booking import Booking, Guest
+from app.domain.room import RoomType
+from app.domain.stay import StayType
 
 
 class BookingBuilder:
     def __init__(self) -> None:
-        self._room_id: int | None = None
+        self._room_type: RoomType | None = None
+        self._stay_type: StayType = StayType.NIGHT
         self._guest: Guest | None = None
         self._check_in: date | None = None
         self._check_out: date | None = None
         self._guests_count: int = 1
         self._extras: list[str] = []
-        self._pricing_strategy: str = "dynamic"
+        self._pricing_strategy: str = "standard"
 
-    def for_room(self, room_id: int) -> BookingBuilder:
-        self._room_id = room_id
+    def in_category(self, room_type: RoomType) -> BookingBuilder:
+        self._room_type = room_type
+        return self
+
+    def with_stay_type(self, stay_type: StayType) -> BookingBuilder:
+        self._stay_type = stay_type
         return self
 
     def for_guest(self, guest: Guest) -> BookingBuilder:
@@ -62,7 +70,7 @@ class BookingBuilder:
         missing = [
             name
             for name, value in (
-                ("room", self._room_id),
+                ("category", self._room_type),
                 ("guest", self._guest),
                 ("check_in", self._check_in),
                 ("check_out", self._check_out),
@@ -73,7 +81,8 @@ class BookingBuilder:
             raise ValueError(f"Booking is incomplete, missing: {', '.join(missing)}")
 
         return Booking(
-            room_id=self._room_id,
+            room_type=self._room_type,
+            stay_type=self._stay_type,
             guest=self._guest,
             check_in=self._check_in,
             check_out=self._check_out,

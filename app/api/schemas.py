@@ -9,22 +9,15 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.domain.booking import Booking
 from app.domain.room import Room, RoomType
-
-
-class RoomCreate(BaseModel):
-    type: RoomType
-    number: str = Field(min_length=1, max_length=10, examples=["101"])
-    base_rate: Decimal = Field(gt=0, examples=[25000])
-
-    model_config = ConfigDict(
-        json_schema_extra={"examples": [{"type": "standard", "number": "101", "base_rate": 20000}]}
-    )
+from app.domain.stay import StayType
+from app.services.booking_facade import CategoryInfo, Occupancy
 
 
 class RoomOut(BaseModel):
     id: int
     number: str
     type: RoomType
+    title: str
     capacity: int
     base_rate: Decimal = Field(examples=["20000"])
     amenities: list[str]
@@ -35,9 +28,65 @@ class RoomOut(BaseModel):
             id=room.id,
             number=room.number,
             type=room.room_type,
+            title=room.title,
             capacity=room.capacity,
             base_rate=room.base_rate,
             amenities=list(room.amenities),
+        )
+
+
+class CategoryOut(BaseModel):
+    type: RoomType
+    title: str = Field(examples=["Comfort"])
+    capacity: int
+    amenities: list[str]
+    night_rate: Decimal = Field(examples=["20000"])
+    day_rate: Decimal = Field(examples=["44000"])
+    total_rooms: int = Field(examples=[30])
+
+    @classmethod
+    def from_domain(cls, c: CategoryInfo) -> CategoryOut:
+        return cls(
+            type=c.room_type,
+            title=c.title,
+            capacity=c.capacity,
+            amenities=list(c.amenities),
+            night_rate=c.night_rate,
+            day_rate=c.day_rate,
+            total_rooms=c.total_rooms,
+        )
+
+
+class CategoryOccupancyOut(BaseModel):
+    type: RoomType
+    title: str
+    total: int
+    occupied: int
+    free: int
+
+
+class OccupancyOut(BaseModel):
+    check_in: date
+    check_out: date
+    total: int = Field(examples=[60])
+    occupied: int = Field(examples=[12])
+    free: int = Field(examples=[48])
+    categories: list[CategoryOccupancyOut]
+
+    @classmethod
+    def from_domain(cls, o: Occupancy) -> OccupancyOut:
+        return cls(
+            check_in=o.check_in,
+            check_out=o.check_out,
+            total=o.total,
+            occupied=o.occupied,
+            free=o.free,
+            categories=[
+                CategoryOccupancyOut(
+                    type=c.room_type, title=c.title, total=c.total, occupied=c.occupied, free=c.free
+                )
+                for c in o.categories
+            ],
         )
 
 
@@ -48,19 +97,21 @@ class GuestIn(BaseModel):
 
 
 class BookingCreate(BaseModel):
-    room_id: int
+    room_type: RoomType = Field(examples=["comfort"])
+    stay_type: StayType = Field(default=StayType.NIGHT, examples=["night"])
     guest: GuestIn
     check_in: date
     check_out: date
     guests_count: int = Field(default=1, ge=1)
     extras: list[str] = Field(default_factory=list, examples=[["breakfast", "parking"]])
-    pricing_strategy: str = Field(default="dynamic", examples=["dynamic"])
+    pricing_strategy: str = Field(default="standard", examples=["standard"])
 
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
                 {
-                    "room_id": 1,
+                    "room_type": "comfort",
+                    "stay_type": "night",
                     "guest": {
                         "full_name": "Olzhas Nurlanov",
                         "email": "olzhas@example.com",
@@ -70,7 +121,7 @@ class BookingCreate(BaseModel):
                     "check_out": "2027-07-05",
                     "guests_count": 2,
                     "extras": ["breakfast", "airport_transfer"],
-                    "pricing_strategy": "dynamic",
+                    "pricing_strategy": "standard",
                 }
             ]
         }
@@ -82,24 +133,30 @@ class PaymentIn(BaseModel):
 
 
 class QuoteOut(BaseModel):
-    total: Decimal = Field(examples=["130400"])
+    total: Decimal = Field(examples=["102000"])
     currency: str = Field(examples=["KZT"])
     breakdown: list[str] = Field(
-        examples=[["Stay 3 night(s) [dynamic]: 88400", "Breakfast: 30000", "Airport transfer: 12000"]]
+        examples=[["Stay 3 night(s) [standard]: 60000", "Breakfast: 30000", "Airport transfer: 12000"]]
     )
 
 
 class BookingOut(BaseModel):
     id: int
-    room_id: int
+    room_type: RoomType
+    stay_type: StayType
+    room_number: str | None = Field(
+        description="Номер комнаты. Сообщается после оплаты, до этого null.", examples=["305"]
+    )
     guest_name: str
     check_in: date
     check_out: date
+    check_in_time: str = Field(examples=["20:00"])
+    check_out_time: str = Field(examples=["10:00"])
     nights: int
     guests_count: int
     extras: list[str]
     status: str = Field(examples=["pending"])
-    total_price: Decimal = Field(examples=["130400"])
+    total_price: Decimal = Field(examples=["102000"])
     price_breakdown: list[str]
     payment_reference: str | None = Field(examples=["KASPI-1A2B3C4D5E"])
 
@@ -107,10 +164,14 @@ class BookingOut(BaseModel):
     def from_domain(cls, booking: Booking) -> BookingOut:
         return cls(
             id=booking.id,
-            room_id=booking.room_id,
+            room_type=booking.room_type,
+            stay_type=booking.stay_type,
+            room_number=booking.room_number if booking.room_revealed else None,
             guest_name=booking.guest.full_name,
             check_in=booking.check_in,
             check_out=booking.check_out,
+            check_in_time=booking.stay_type.check_in_time,
+            check_out_time=booking.stay_type.check_out_time,
             nights=booking.nights,
             guests_count=booking.guests_count,
             extras=list(booking.extras),
@@ -126,10 +187,12 @@ class NotificationOut(BaseModel):
     recipient: str
     message: str
     event: str
+    booking_id: int
+    room: str | None = None
 
 
 class ErrorOut(BaseModel):
-    detail: str = Field(examples=["Room 101 is already booked for these dates"])
+    detail: str = Field(examples=["No Comfort rooms available for these dates"])
 
 
 def error_responses(*codes: int) -> dict[int, dict]:

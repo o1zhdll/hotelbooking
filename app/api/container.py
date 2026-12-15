@@ -45,6 +45,7 @@ def build_container(today: Callable[[], date] = date.today, database_path: str |
         events=events,
         today=today,
     )
+    facade.seed_inventory()  # 60 номеров при первом запуске
     return Container(facade=facade, outbox=outbox, audit=audit)
 
 

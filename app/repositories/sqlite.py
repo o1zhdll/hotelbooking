@@ -14,8 +14,11 @@ from app.domain.booking import Booking, Guest
 from app.domain.booking_states import state_for
 from app.domain.room import Room, RoomType
 from app.domain.room_factory import get_room_creator
+from app.domain.stay import StayType
 from app.repositories.base import BookingRepository, RoomRepository
 from app.repositories.database import OVERLAP_ERROR, Database
+
+_SELECT_BOOKINGS = "SELECT b.*, r.number AS room_number FROM bookings b JOIN rooms r ON r.id = b.room_id"
 
 
 class SqliteRoomRepository(RoomRepository):
@@ -66,13 +69,16 @@ class SqliteBookingRepository(BookingRepository):
         try:
             with self._db.connection() as conn:
                 cur = conn.execute(
-                    """INSERT INTO bookings (room_id, guest_name, guest_email, guest_phone,
+                    """INSERT INTO bookings (room_id, room_type, stay_type,
+                           guest_name, guest_email, guest_phone,
                            check_in, check_out, guests_count, extras, pricing_strategy,
                            total_price, price_breakdown,
                            payment_reference, status)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         booking.room_id,
+                        booking.room_type.value,
+                        booking.stay_type.value,
                         booking.guest.full_name,
                         booking.guest.email,
                         booking.guest.phone,
@@ -104,19 +110,21 @@ class SqliteBookingRepository(BookingRepository):
 
     def get(self, booking_id: int) -> Booking:
         with self._db.connection() as conn:
-            row = conn.execute("SELECT * FROM bookings WHERE id = ?", (booking_id,)).fetchone()
+            row = conn.execute(_SELECT_BOOKINGS + " WHERE b.id = ?", (booking_id,)).fetchone()
         if row is None:
             raise NotFoundError(f"Booking {booking_id} not found")
         return self._to_booking(row)
 
     def list(self) -> list[Booking]:
         with self._db.connection() as conn:
-            rows = conn.execute("SELECT * FROM bookings ORDER BY id").fetchall()
+            rows = conn.execute(_SELECT_BOOKINGS + " ORDER BY b.id").fetchall()
         return [self._to_booking(r) for r in rows]
 
     def for_room(self, room_id: int) -> list[Booking]:
         with self._db.connection() as conn:
-            rows = conn.execute("SELECT * FROM bookings WHERE room_id = ? ORDER BY id", (room_id,)).fetchall()
+            rows = conn.execute(
+                _SELECT_BOOKINGS + " WHERE b.room_id = ? ORDER BY b.id", (room_id,)
+            ).fetchall()
         return [self._to_booking(r) for r in rows]
 
     @contextmanager
@@ -127,7 +135,9 @@ class SqliteBookingRepository(BookingRepository):
     @staticmethod
     def _translate(exc: sqlite3.IntegrityError, booking: Booking) -> Exception:
         if OVERLAP_ERROR in str(exc):
-            return ValidationError(f"Room {booking.room_id} is already booked for these dates")
+            return ValidationError(
+                f"Room {booking.room_number or booking.room_id} is already booked for these dates"
+            )
         return ValidationError(f"Cannot save booking: {exc}")
 
     @staticmethod
@@ -135,6 +145,9 @@ class SqliteBookingRepository(BookingRepository):
         booking = Booking(
             id=row["id"],
             room_id=row["room_id"],
+            room_number=row["room_number"],
+            room_type=RoomType(row["room_type"]),
+            stay_type=StayType(row["stay_type"]),
             guest=Guest(full_name=row["guest_name"], email=row["guest_email"], phone=row["guest_phone"]),
             check_in=date.fromisoformat(row["check_in"]),
             check_out=date.fromisoformat(row["check_out"]),

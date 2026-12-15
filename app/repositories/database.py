@@ -19,13 +19,15 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS rooms (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     number      TEXT    NOT NULL UNIQUE,
-    type        TEXT    NOT NULL CHECK (type IN ('standard', 'deluxe', 'suite')),
+    type        TEXT    NOT NULL CHECK (type IN ('comfort', 'superior', 'deluxe', 'presidential')),
     base_rate   TEXT    NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS bookings (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
-    room_id           INTEGER NOT NULL REFERENCES rooms(id),
+    room_id           INTEGER NOT NULL REFERENCES rooms(id),  -- подобран системой, гостю виден после оплаты
+    room_type         TEXT    NOT NULL,
+    stay_type         TEXT    NOT NULL DEFAULT 'night' CHECK (stay_type IN ('night', 'day')),
     guest_name        TEXT    NOT NULL,
     guest_email       TEXT    NOT NULL,
     guest_phone       TEXT    NOT NULL,
@@ -77,6 +79,10 @@ END;
 
 OVERLAP_ERROR = "ROOM_ALREADY_BOOKED"
 
+# Версия схемы. Если файл базы создан старой версией проекта (другие категории номеров),
+# таблицы пересоздаются: проект учебный, ценных данных в старой базе нет.
+SCHEMA_VERSION = 2
+
 
 class Database:
     """
@@ -90,7 +96,16 @@ class Database:
         self._local = threading.local()
         with self.connection() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
+            self._migrate(conn)
             conn.executescript(SCHEMA)
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    @staticmethod
+    def _migrate(conn: sqlite3.Connection) -> None:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        has_tables = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'rooms'").fetchone()
+        if has_tables and version != SCHEMA_VERSION:
+            conn.executescript("DROP TABLE IF EXISTS bookings; DROP TABLE IF EXISTS rooms;")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=15, isolation_level=None, check_same_thread=False)

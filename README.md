@@ -1,19 +1,33 @@
 # Hotel Booking API — проект по паттернам проектирования
 
-REST API системы бронирования отелей на **Python + FastAPI**.
+REST API и веб-интерфейс системы бронирования отеля на **Python + FastAPI + SQLite**.
 Курс: SFT6212 «Паттерны проектирования программного обеспечения», МУИТ.
+
+## Отель
+
+60 номеров на 7 этажах. Гость выбирает **категорию, даты и тариф**, а конкретный номер система подбирает сама и сообщает **после оплаты**.
+
+| Категория | Номера | Кол-во | Гостей | «Ночь» (20:00 → 10:00) | «Сутки» (12:00 → 12:00, ×2.2) |
+|---|---|---|---|---|---|
+| Comfort | 101–310 | 30 | до 2 | 20 000 ₸ | 44 000 ₸ |
+| Superior | 401–509 | 19 | до 3 | 45 000 ₸ | 99 000 ₸ |
+| Deluxe | 601–610 | 10 | до 3 | 80 000 ₸ | 176 000 ₸ |
+| Presidential Suite | 701 | 1 | до 4 | 150 000 ₸ | 330 000 ₸ |
+
+Номерной фонд задан в `app/domain/inventory.py` и создаётся автоматически при первом запуске.
+На главной странице видно, сколько номеров занято и свободно сегодня, а на выбранные даты показано, сколько свободно в каждой категории.
 
 В проекте реализовано **10 паттернов GoF** из всех трёх групп (по требованиям нужно минимум 6):
 
 | Группа | Паттерн | Где в коде | Зачем |
 |---|---|---|---|
 | Порождающий | **Singleton** | `app/core/config.py` | Одна конфигурация на всё приложение |
-| Порождающий | **Factory Method** | `app/domain/room_factory.py` | Создание номеров Standard / Deluxe / Suite |
+| Порождающий | **Factory Method** | `app/domain/room_factory.py` | Создание номеров Comfort / Superior / Deluxe / Presidential Suite |
 | Порождающий | **Builder** | `app/domain/booking_builder.py` | Пошаговая сборка брони с необязательными полями |
 | Структурный | **Adapter** | `app/payments/adapters.py` | Kaspi и GlobalPay под единым интерфейсом оплаты |
 | Структурный | **Decorator** | `app/pricing/extras.py` | Доп. услуги (завтрак, трансфер, парковка) поверх цены |
 | Структурный | **Facade** | `app/services/booking_facade.py` | Простой вход для API, сложность спрятана внутри |
-| Поведенческий | **Strategy** | `app/pricing/strategies.py` | Правила цены: стандарт, выходные, сезон, длительность |
+| Поведенческий | **Strategy** | `app/pricing/strategies.py` | Правила цены (`pricing/strategies.py`) и подбор номера гостю (`domain/allocation.py`) |
 | Поведенческий | **State** | `app/domain/booking_states.py` | Жизненный цикл брони и допустимые переходы |
 | Поведенческий | **Observer** | `app/events/` | Уведомления email/SMS и аудит по событиям |
 | Поведенческий | **Chain of Responsibility** | `app/validation/chain.py` | Цепочка проверок новой брони |
@@ -45,47 +59,51 @@ uvicorn app.main:app --reload
 3. **Триггеры в базе** `no_overlap_insert` и `no_overlap_update`: SQLite сама отклонит пересекающуюся бронь, даже если запись пришла в обход кода.
 
 Отменённые и завершённые брони номер не занимают. Если выезд и следующий заезд приходятся на один день, это разрешено.
-Тесты: `tests/test_database.py`. Там 10 параллельных запросов на один номер, и проходит ровно один.
+Тесты: `tests/test_database.py`. Там 10 параллельных запросов на один номер, и проходит ровно один; а при 12 запросах на 3 номера каждый из трёх гостей получает свой номер.
 
 ## Тесты и качество кода
 
 ```bash
-pytest            # 52 теста: паттерны, API, база данных и гонка запросов
+pytest            # 64 теста: паттерны, API, база данных и гонка запросов
 ruff check .      # линтер (PEP 8, импорты, bugbear, упрощения)
 ruff format .     # автоформатирование
 ```
 
-## Сценарий для демонстрации (через Swagger)
+## Сценарий для демонстрации
 
-1. `POST /rooms` → `{"type": "suite", "number": "301", "base_rate": 50000}` *(Factory Method)*
-2. `GET /rooms/available?check_in=2027-07-02&check_out=2027-07-05&guests=2`
-3. `POST /bookings/quote` — расчёт цены без создания брони *(Strategy + Decorator)*
-4. `POST /bookings` — создать бронь, статус `pending` *(Builder + Chain of Responsibility)*
-5. `POST /bookings/{id}/pay` → `{"provider": "kaspi"}` — статус `confirmed` *(Adapter + State)*
-6. `POST /bookings/{id}/check-in`, затем `/check-out` *(State)*
-7. `GET /notifications` — что «отправили» подписчики *(Observer)*
-8. Повторите шаг 5 или сделайте check-in у отменённой брони → `409 Conflict` *(State)*
+**В веб-интерфейсе** (http://127.0.0.1:8000/):
+
+1. Наверху виден счётчик «свободно N из 60» и разбивка по категориям.
+2. Выберите даты и тариф «Ночь» или «Сутки»; цены в карточках пересчитаются (×2.2).
+3. Выберите категорию, заполните данные гостя и отметьте доп. услуги; итог считается автоматически *(Strategy + Decorator)*.
+4. «Забронировать»: бронь в статусе «ожидает оплаты», номер скрыт *(Builder + Chain of Responsibility + Strategy подбора номера)*.
+5. «Оплатить Kaspi»: появляется «Ваш номер: 601» *(Adapter + State)*, а в уведомлениях email и SMS *(Observer)*.
+6. «Заселить», затем «Выселить» *(State)*. Попробуйте забронировать Presidential Suite дважды на одни даты: второй раз мест не будет.
+
+**Через Swagger** (`/docs`): `GET /rooms/categories` → `GET /occupancy` → `POST /bookings/quote` → `POST /bookings` → `POST /bookings/{id}/pay` → `check-in` / `check-out`.
 
 Пример тела для `/bookings`:
 
 ```json
 {
-  "room_id": 1,
+  "room_type": "deluxe",
+  "stay_type": "day",
   "guest": {"full_name": "Olzhas Nurlanov", "email": "olzhas@example.com", "phone": "+77011234567"},
   "check_in": "2027-07-02",
-  "check_out": "2027-07-05",
+  "check_out": "2027-07-04",
   "guests_count": 2,
-  "extras": ["breakfast", "airport_transfer"],
-  "pricing_strategy": "dynamic"
+  "extras": ["breakfast"]
 }
 ```
+
+По умолчанию цена считается ровно по прайсу (`pricing_strategy: "standard"`). Сезонные и выходные наценки (`seasonal`, `weekend`, `dynamic`) остались как пример паттерна Strategy, их можно передать в запросе.
 
 ## Архитектура
 
 ```
 app/
 ├── core/          конфиг (Singleton), доменные исключения
-├── domain/        сущности: Room, Booking, Guest; Factory Method, Builder, State
+├── domain/        сущности и номерной фонд: Room, Booking, StayType, inventory; Factory Method, Builder, State, подбор номера
 ├── pricing/       Strategy (цена проживания), Decorator (доп. услуги)
 ├── payments/      сторонние SDK + Adapter
 ├── events/        Observer: шина событий и подписчики
@@ -112,8 +130,9 @@ docs/              разбор паттернов, UML
 
 ## Что дальше (roadmap)
 
-- [ ] Утвердить тему у преподавателя (бронирования нет в официальном списке тем)
+- [x] Утвердить тему у преподавателя
 - [x] SQLite с защитой от двойного бронирования
+- [x] 60 номеров, 4 категории, тарифы «Ночь» и «Сутки», номер выдаётся после оплаты
 - [ ] Ещё паттерны: Command (отмена/повтор операций), Proxy (кеширование), Template Method (отчёты), Memento (история брони)
 - [ ] Раздел «рефакторинг: до/после» для отчёта
 - [ ] Отчёт на 15–20 стр. и презентация на 7–10 мин

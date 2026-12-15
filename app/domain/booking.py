@@ -7,6 +7,8 @@ from datetime import date
 from decimal import Decimal
 
 from app.domain.booking_states import BookingState, BookingStatus, PendingState
+from app.domain.room import RoomType
+from app.domain.stay import StayType
 
 
 @dataclass
@@ -18,13 +20,17 @@ class Guest:
 
 @dataclass
 class Booking:
-    room_id: int
+    room_type: RoomType
     guest: Guest
     check_in: date
     check_out: date
     guests_count: int
+    stay_type: StayType = StayType.NIGHT
+    # Конкретный номер подбирает система при создании брони; гостю он показывается после оплаты
+    room_id: int | None = None
+    room_number: str | None = None
     extras: tuple[str, ...] = ()
-    pricing_strategy: str = "dynamic"
+    pricing_strategy: str = "standard"
     total_price: Decimal = Decimal("0")
     price_breakdown: tuple[str, ...] = ()
     payment_reference: str | None = None
@@ -42,6 +48,15 @@ class Booking:
     @property
     def blocks_room(self) -> bool:
         return self._state.blocks_room
+
+    @property
+    def room_revealed(self) -> bool:
+        """Номер комнаты сообщаем гостю только после оплаты."""
+        return self.status in (BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN, BookingStatus.COMPLETED)
+
+    def assign_room(self, room_id: int, room_number: str) -> None:
+        self.room_id = room_id
+        self.room_number = room_number
 
     def overlaps(self, check_in: date, check_out: date) -> bool:
         return self.check_in < check_out and check_in < self.check_out
