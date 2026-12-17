@@ -52,7 +52,7 @@ uvicorn app.main:app --reload
   ADMIN_PASSWORD=мой-пароль uvicorn app.main:app --reload          # macOS / Linux
   $env:ADMIN_PASSWORD="мой-пароль"; uvicorn app.main:app --reload  # Windows PowerShell
   ```
-- Swagger UI: http://127.0.0.1:8000/docs (своя страница: тот же дизайн и переключатель темы, Swagger раздаётся локально без CDN, примеры запросов рабочие)
+  
 
 ## База данных
 
@@ -88,18 +88,6 @@ uvicorn app.main:app --reload
 - Заголовки `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`; ответы с персональными данными не кэшируются.
 - Проверки прав собраны в одном месте — паттерн **Proxy** (`BookingAccessProxy`), бизнес-логика о них не знает.
 
-## Тесты и качество кода
-
-```bash
-pytest            # 98 тестов: паттерны, API, безопасность, база данных, гонка запросов, fuzz-тесты
-ruff check .      # линтер (PEP 8, импорты, bugbear, упрощения)
-ruff format .     # автоформатирование
-mypy app --ignore-missing-imports   # проверка типов
-```
-
-### Fuzz-тесты (Hypothesis)
-
-`tests/test_properties.py` генерирует тысячи случайных сценариев: брони, оплаты, отмены, заселения в любом порядке. После каждого шага проверяется, что ни один номер не продан дважды, статусы меняются только по правилам State, номер скрыт до оплаты, а занятость совпадает с независимым подсчётом. Отдельно проверяется, что API не отвечает 500 ни на какие входные данные.
 
 ## Сценарий для демонстрации
 
