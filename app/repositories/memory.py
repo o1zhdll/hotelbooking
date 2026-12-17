@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from itertools import count
 
 from app.core.exceptions import NotFoundError
+from app.core.ids import require_id
 from app.domain.booking import Booking
 from app.domain.room import Room
 from app.repositories.base import BookingRepository, RoomRepository
@@ -29,7 +30,7 @@ class InMemoryRoomRepository(RoomRepository):
         except KeyError as exc:
             raise NotFoundError(f"Room {room_id} not found") from exc
 
-    def list(self) -> list[Room]:
+    def all(self) -> list[Room]:
         return list(self._rooms.values())
 
     def exists_number(self, number: str) -> bool:
@@ -48,7 +49,7 @@ class InMemoryBookingRepository(BookingRepository):
         return booking
 
     def update(self, booking: Booking) -> None:
-        self._bookings[booking.id] = booking
+        self._bookings[require_id(booking.id)] = booking
 
     def get(self, booking_id: int) -> Booking:
         try:
@@ -56,7 +57,7 @@ class InMemoryBookingRepository(BookingRepository):
         except KeyError as exc:
             raise NotFoundError(f"Booking {booking_id} not found") from exc
 
-    def list(self) -> list[Booking]:
+    def all(self) -> list[Booking]:
         return list(self._bookings.values())
 
     def for_room(self, room_id: int) -> list[Booking]:

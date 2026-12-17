@@ -44,7 +44,7 @@ class SqliteRoomRepository(RoomRepository):
             raise NotFoundError(f"Room {room_id} not found")
         return self._to_room(row)
 
-    def list(self) -> list[Room]:
+    def all(self) -> list[Room]:
         with self._db.connection() as conn:
             rows = conn.execute("SELECT * FROM rooms ORDER BY id").fetchall()
         return [self._to_room(r) for r in rows]
@@ -115,7 +115,7 @@ class SqliteBookingRepository(BookingRepository):
             raise NotFoundError(f"Booking {booking_id} not found")
         return self._to_booking(row)
 
-    def list(self) -> list[Booking]:
+    def all(self) -> list[Booking]:
         with self._db.connection() as conn:
             rows = conn.execute(_SELECT_BOOKINGS + " ORDER BY b.id").fetchall()
         return [self._to_booking(r) for r in rows]

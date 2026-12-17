@@ -36,7 +36,7 @@ h2 small { color: var(--muted); font-weight: 400; font-size: 13px; }
 .bar.thin { height: 6px; margin: 8px 0 0; }
 .bar-fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.4s; }
 
-.cat-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.cat-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .cat-stat { background: var(--surface-2); border-radius: 10px; padding: 12px 14px; }
 .cat-stat-title { font-weight: 600; }
 .cat-stat-num { color: var(--muted); font-size: 14px; }

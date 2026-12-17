@@ -67,25 +67,26 @@ class BookingBuilder:
         return self
 
     def build(self) -> Booking:
-        missing = [
-            name
-            for name, value in (
-                ("category", self._room_type),
-                ("guest", self._guest),
-                ("check_in", self._check_in),
-                ("check_out", self._check_out),
-            )
-            if value is None
-        ]
-        if missing:
+        room_type, guest, check_in, check_out = self._room_type, self._guest, self._check_in, self._check_out
+        if room_type is None or guest is None or check_in is None or check_out is None:
+            missing = [
+                name
+                for name, value in (
+                    ("category", room_type),
+                    ("guest", guest),
+                    ("check_in", check_in),
+                    ("check_out", check_out),
+                )
+                if value is None
+            ]
             raise ValueError(f"Booking is incomplete, missing: {', '.join(missing)}")
 
         return Booking(
-            room_type=self._room_type,
+            room_type=room_type,
             stay_type=self._stay_type,
-            guest=self._guest,
-            check_in=self._check_in,
-            check_out=self._check_out,
+            guest=guest,
+            check_in=check_in,
+            check_out=check_out,
             guests_count=self._guests_count,
             extras=tuple(self._extras),
             pricing_strategy=self._pricing_strategy,

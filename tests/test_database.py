@@ -2,6 +2,7 @@
 
 import sqlite3
 import threading
+from contextlib import closing
 from datetime import date
 from decimal import Decimal
 
@@ -126,7 +127,10 @@ def test_database_trigger_blocks_overlap_even_without_code_checks(db, guest):
 
 def test_raw_sql_insert_is_rejected(db, facade, guest):
     facade.create_booking(_draft(guest))
-    with sqlite3.connect(db.path) as conn, pytest.raises(sqlite3.IntegrityError, match="ROOM_ALREADY_BOOKED"):
+    with (
+        closing(sqlite3.connect(db.path)) as conn,
+        pytest.raises(sqlite3.IntegrityError, match="ROOM_ALREADY_BOOKED"),
+    ):
         conn.execute(
             """INSERT INTO bookings (room_id, room_type, guest_name, guest_email, guest_phone,
                    check_in, check_out,
@@ -137,7 +141,7 @@ def test_raw_sql_insert_is_rejected(db, facade, guest):
 
 
 def test_database_rejects_bad_dates(db, facade):
-    with sqlite3.connect(db.path) as conn, pytest.raises(sqlite3.IntegrityError):
+    with closing(sqlite3.connect(db.path)) as conn, pytest.raises(sqlite3.IntegrityError):
         conn.execute(
             """INSERT INTO bookings (room_id, room_type, guest_name, guest_email, guest_phone,
                    check_in, check_out,
@@ -202,8 +206,9 @@ def test_data_survives_restart(db_path, guest_json):
 
 def test_old_database_is_recreated(db_path):
     """Файл базы от старой версии проекта (другие категории) пересоздаётся автоматически."""
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn:
         conn.execute("CREATE TABLE rooms (id INTEGER PRIMARY KEY, number TEXT, type TEXT, base_rate TEXT)")
         conn.execute("INSERT INTO rooms (number, type, base_rate) VALUES ('101', 'standard', '20000')")
+        conn.commit()
     client = TestClient(create_app(today=lambda: TODAY, database_path=db_path))
     assert len(client.get("/rooms").json()) == 60

@@ -15,6 +15,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from datetime import date
 
+from app.core.ids import require_id
 from app.domain.booking import Booking
 from app.domain.room import Room
 
@@ -29,7 +30,9 @@ class RoomAllocationStrategy(ABC):
         check_in: date,
         check_out: date,
     ) -> Room | None:
-        free = [r for r in rooms if self._is_free(bookings_by_room.get(r.id, []), check_in, check_out)]
+        free = [
+            r for r in rooms if self._is_free(bookings_by_room.get(require_id(r.id), []), check_in, check_out)
+        ]
         if not free:
             return None
         return self.pick(free, bookings_by_room, check_in, check_out)
@@ -56,7 +59,7 @@ class FirstFreeAllocation(RoomAllocationStrategy):
 class BestFitAllocation(RoomAllocationStrategy):
     def pick(self, free_rooms, bookings_by_room, check_in, check_out) -> Room:
         def gap(room: Room) -> tuple[int, str]:
-            active = [b for b in bookings_by_room.get(room.id, []) if b.blocks_room]
+            active = [b for b in bookings_by_room.get(require_id(room.id), []) if b.blocks_room]
             before = min(
                 ((check_in - b.check_out).days for b in active if b.check_out <= check_in), default=_FAR
             )

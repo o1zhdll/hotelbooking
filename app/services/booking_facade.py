@@ -18,6 +18,7 @@ from decimal import Decimal
 
 from app.core.config import Settings
 from app.core.exceptions import PaymentError, ValidationError
+from app.core.ids import require_id
 from app.domain.allocation import BestFitAllocation, RoomAllocationStrategy
 from app.domain.booking import Booking, Guest
 from app.domain.booking_builder import BookingBuilder
@@ -116,7 +117,7 @@ class BookingFacade:
     # ---------- Номерной фонд ----------
     def seed_inventory(self) -> int:
         """Заполняет пустую базу 60 номерами отеля. Возвращает число созданных номеров."""
-        if self._rooms.list():
+        if self._rooms.all():
             return 0
         created = 0
         for category in HOTEL_CATEGORIES:
@@ -132,7 +133,7 @@ class BookingFacade:
         return self._rooms.add(room)
 
     def list_rooms(self) -> list[Room]:
-        return self._rooms.list()
+        return self._rooms.all()
 
     def get_room(self, room_id: int) -> Room:
         return self._rooms.get(room_id)
@@ -166,10 +167,15 @@ class BookingFacade:
         bookings = self._bookings_by_room()
         categories = []
         for room_type, rooms in self._rooms_by_type().items():
-            occupied = sum(
-                1
-                for room in rooms
-                if any(b.blocks_room and b.overlaps(check_in, check_out) for b in bookings.get(room.id, []))
+            occupied = len(
+                [
+                    room
+                    for room in rooms
+                    if any(
+                        b.blocks_room and b.overlaps(check_in, check_out)
+                        for b in bookings.get(require_id(room.id), [])
+                    )
+                ]
             )
             categories.append(
                 CategoryOccupancy(
@@ -194,7 +200,7 @@ class BookingFacade:
         # параллельный запрос дождётся окончания и увидит этот номер занятым.
         with self._bookings.atomic():
             room = self._allocate(booking)
-            booking.assign_room(room.id, room.number)
+            booking.assign_room(require_id(room.id), room.number)
             self._validator.validate(BookingRequestContext(booking, room, self._today()))
             price = self._price(booking, room)
             booking.total_price = price.total()
@@ -216,7 +222,7 @@ class BookingFacade:
             booking.ensure_payable()  # State: InvalidTransitionError, если бронь не PENDING
             result = gateway.pay(
                 PaymentRequest(
-                    booking_id=booking.id,
+                    booking_id=require_id(booking.id),
                     amount=booking.total_price,
                     currency=self._currency,
                     payer_email=booking.guest.email,
@@ -260,7 +266,7 @@ class BookingFacade:
         return self._bookings.get(booking_id)
 
     def list_bookings(self) -> list[Booking]:
-        return self._bookings.list()
+        return self._bookings.all()
 
     # ---------- Внутренние шаги ----------
     @staticmethod
@@ -306,13 +312,13 @@ class BookingFacade:
 
     def _rooms_by_type(self) -> dict[RoomType, list[Room]]:
         grouped: dict[RoomType, list[Room]] = {t: [] for t in RoomType}
-        for room in self._rooms.list():
+        for room in self._rooms.all():
             grouped[room.room_type].append(room)
         return {t: sorted(rooms, key=lambda r: r.number) for t, rooms in grouped.items() if rooms}
 
     def _bookings_by_room(self) -> dict[int, list[Booking]]:
         grouped: dict[int, list[Booking]] = defaultdict(list)
-        for booking in self._bookings.list():
+        for booking in self._bookings.all():
             if booking.room_id is not None:
                 grouped[booking.room_id].append(booking)
         return grouped
@@ -321,7 +327,7 @@ class BookingFacade:
         self._events.publish(
             DomainEvent(
                 type=event_type,
-                booking_id=booking.id,
+                booking_id=require_id(booking.id),
                 payload={
                     "email": booking.guest.email,
                     "phone": booking.guest.phone,

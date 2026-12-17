@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from app.core.ids import require_id
 from app.domain.booking import Booking
 from app.domain.room import Room, RoomType
 from app.domain.stay import StayType
@@ -25,7 +27,7 @@ class RoomOut(BaseModel):
     @classmethod
     def from_domain(cls, room: Room) -> RoomOut:
         return cls(
-            id=room.id,
+            id=require_id(room.id),
             number=room.number,
             type=room.room_type,
             title=room.title,
@@ -91,8 +93,11 @@ class OccupancyOut(BaseModel):
 
 
 class GuestIn(BaseModel):
-    full_name: str = Field(min_length=2, examples=["Olzhas Nurlanov"])
-    email: EmailStr = Field(examples=["olzhas@example.com"])
+    # str_strip_whitespace: «   » превращается в пустую строку и не проходит min_length
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    full_name: str = Field(min_length=2, max_length=100, examples=["Olzhas Nurlanov"])
+    email: EmailStr = Field(max_length=254, examples=["olzhas@example.com"])
     phone: str = Field(pattern=r"^\+?\d{10,15}$", examples=["+77011234567"])
 
 
@@ -102,9 +107,9 @@ class BookingCreate(BaseModel):
     guest: GuestIn
     check_in: date
     check_out: date
-    guests_count: int = Field(default=1, ge=1)
-    extras: list[str] = Field(default_factory=list, examples=[["breakfast", "parking"]])
-    pricing_strategy: str = Field(default="standard", examples=["standard"])
+    guests_count: int = Field(default=1, ge=1, le=10)
+    extras: list[str] = Field(default_factory=list, max_length=10, examples=[["breakfast", "parking"]])
+    pricing_strategy: str = Field(default="standard", max_length=30, examples=["standard"])
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -129,7 +134,7 @@ class BookingCreate(BaseModel):
 
 
 class PaymentIn(BaseModel):
-    provider: str = Field(examples=["kaspi"])
+    provider: str = Field(max_length=30, examples=["kaspi"])
 
 
 class QuoteOut(BaseModel):
@@ -163,7 +168,7 @@ class BookingOut(BaseModel):
     @classmethod
     def from_domain(cls, booking: Booking) -> BookingOut:
         return cls(
-            id=booking.id,
+            id=require_id(booking.id),
             room_type=booking.room_type,
             stay_type=booking.stay_type,
             room_number=booking.room_number if booking.room_revealed else None,
@@ -195,7 +200,7 @@ class ErrorOut(BaseModel):
     detail: str = Field(examples=["No Comfort rooms available for these dates"])
 
 
-def error_responses(*codes: int) -> dict[int, dict]:
+def error_responses(*codes: int) -> dict[int | str, dict[str, Any]]:
     """Описание доменных ошибок для Swagger (их возвращает обработчик в main.py)."""
     titles = {
         402: "Платёж отклонён провайдером",

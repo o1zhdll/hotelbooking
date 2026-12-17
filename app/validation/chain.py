@@ -15,6 +15,7 @@ from datetime import date
 
 from app.core.config import Settings
 from app.core.exceptions import ValidationError
+from app.core.ids import require_id
 from app.domain.booking import Booking
 from app.domain.room import Room
 from app.repositories.base import BookingRepository
@@ -77,7 +78,7 @@ class AvailabilityValidator(Validator):
         self._bookings = bookings
 
     def check(self, ctx: BookingRequestContext) -> None:
-        for existing in self._bookings.for_room(ctx.room.id):
+        for existing in self._bookings.for_room(require_id(ctx.room.id)):
             if existing.blocks_room and existing.overlaps(ctx.booking.check_in, ctx.booking.check_out):
                 raise ValidationError(f"Room {ctx.room.number} is already booked for these dates")
 

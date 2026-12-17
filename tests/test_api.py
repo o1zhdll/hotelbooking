@@ -175,3 +175,19 @@ def test_docs_served_locally(client):
 def test_frontend_is_not_cached_stale(client):
     for path in ("/", "/docs", "/static/app.js"):
         assert client.get(path).headers["cache-control"] == "no-cache"
+
+
+# ---------- Регрессии, найденные при проверке кода ----------
+def test_guest_name_of_spaces_rejected(client, guest_json):
+    assert client.post("/bookings", json=_body({**guest_json, "full_name": "    "})).status_code == 422
+
+
+def test_guest_fields_are_trimmed(client, guest_json):
+    booking = client.post("/bookings", json=_body({**guest_json, "full_name": "  Olzhas  "})).json()
+    assert booking["guest_name"] == "Olzhas"
+
+
+def test_oversized_input_rejected(client, guest_json):
+    assert client.post("/bookings", json=_body({**guest_json, "full_name": "A" * 101})).status_code == 422
+    assert client.post("/bookings", json=_body(guest_json, guests_count=11)).status_code == 422
+    assert client.post("/bookings", json=_body(guest_json, extras=["breakfast"] * 11)).status_code == 422
