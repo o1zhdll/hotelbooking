@@ -127,12 +127,3 @@ docs/              разбор паттернов, UML
 | 1 | `domain/`, `validation/` | Factory Method, Builder, State, Chain of Responsibility |
 | 2 | `pricing/`, `payments/` | Strategy, Decorator, Adapter |
 | 3 | `events/`, `services/`, `api/`, `core/` | Observer, Facade, Singleton |
-
-## Что дальше (roadmap)
-
-- [x] Утвердить тему у преподавателя
-- [x] SQLite с защитой от двойного бронирования
-- [x] 60 номеров, 4 категории, тарифы «Ночь» и «Сутки», номер выдаётся после оплаты
-- [ ] Ещё паттерны: Command (отмена/повтор операций), Proxy (кеширование), Template Method (отчёты), Memento (история брони)
-- [ ] Раздел «рефакторинг: до/после» для отчёта
-- [ ] Отчёт на 15–20 стр. и презентация на 7–10 мин
