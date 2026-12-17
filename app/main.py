@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -14,16 +15,22 @@ from app.api import routes_bookings, routes_rooms
 from app.api.container import build_container
 from app.core.config import Settings
 from app.core.exceptions import (
+    AuthenticationError,
     DomainError,
     InvalidTransitionError,
     NotFoundError,
     PaymentError,
+    PermissionDeniedError,
+    TooManyAttemptsError,
     ValidationError,
 )
 
 STATIC_DIR = Path(__file__).parent / "static"
 
 _STATUS_BY_ERROR: dict[type[DomainError], int] = {
+    AuthenticationError: 401,
+    PermissionDeniedError: 403,
+    TooManyAttemptsError: 429,
     NotFoundError: 404,
     ValidationError: 422,
     InvalidTransitionError: 409,
@@ -31,7 +38,16 @@ _STATUS_BY_ERROR: dict[type[DomainError], int] = {
 }
 
 
-def create_app(today: Callable[[], date] = date.today, database_path: str | None = None) -> FastAPI:
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def create_app(
+    today: Callable[[], date] = date.today,
+    database_path: str | None = None,
+    now: Callable[[], datetime] = _utc_now,
+    admin_password: str | None = None,
+) -> FastAPI:
     app = FastAPI(
         title=Settings().app_name,
         version="0.1.0",
@@ -39,15 +55,17 @@ def create_app(today: Callable[[], date] = date.today, database_path: str | None
         docs_url=None,  # свой /docs: локальный Swagger UI + светлая/тёмная тема
         redoc_url=None,
     )
-    app.state.container = build_container(today, database_path)
+    app.state.container = build_container(today, database_path, now, admin_password)
 
     @app.exception_handler(DomainError)
     async def handle_domain_error(_: Request, exc: DomainError) -> JSONResponse:
         code = next((c for t, c in _STATUS_BY_ERROR.items() if isinstance(exc, t)), 400)
-        return JSONResponse(status_code=code, content={"detail": str(exc)})
+        headers = {"WWW-Authenticate": "Bearer"} if code == 401 else None
+        return JSONResponse(status_code=code, content={"detail": str(exc)}, headers=headers)
 
     app.include_router(routes_rooms.router)
     app.include_router(routes_bookings.router)
+    app.include_router(routes_bookings.admin_router)
 
     @app.middleware("http")
     async def no_stale_frontend(request: Request, call_next):
@@ -55,8 +73,15 @@ def create_app(today: Callable[[], date] = date.today, database_path: str | None
         # иначе после обновления проекта Chrome может показывать старую версию из кэша
         response = await call_next(request)
         path = request.url.path
-        if path in ("/", "/docs") or path.startswith("/static/"):
+        if path in ("/", "/docs", "/admin") or path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache"
+        elif path.startswith(("/bookings", "/admin/", "/notifications", "/rooms")):
+            # ответы с персональными данными и токенами не кэшируем вообще
+            response.headers["Cache-Control"] = "no-store"
+        # Базовые заголовки безопасности
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -65,6 +90,10 @@ def create_app(today: Callable[[], date] = date.today, database_path: str | None
     def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html")
 
+    @app.get("/admin", include_in_schema=False)
+    def admin_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "admin.html")
+
     @app.get("/docs", include_in_schema=False)
     def docs() -> FileResponse:
         return FileResponse(STATIC_DIR / "docs.html")
@@ -72,4 +101,5 @@ def create_app(today: Callable[[], date] = date.today, database_path: str | None
     return app
 
 
+logging.basicConfig(level=logging.INFO)
 app = create_app()

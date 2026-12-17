@@ -19,3 +19,15 @@ class InvalidTransitionError(DomainError):
 
 class PaymentError(DomainError):
     """Платёж отклонён или провайдер недоступен."""
+
+
+class AuthenticationError(DomainError):
+    """Нет учётных данных или они неверны (HTTP 401)."""
+
+
+class PermissionDeniedError(DomainError):
+    """Учётные данные верны, но прав на действие нет (HTTP 403)."""
+
+
+class TooManyAttemptsError(DomainError):
+    """Слишком много неудачных попыток входа (HTTP 429)."""

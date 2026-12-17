@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -153,6 +153,8 @@ class BookingOut(BaseModel):
         description="Номер комнаты. Сообщается после оплаты, до этого null.", examples=["305"]
     )
     guest_name: str
+    guest_email: str
+    guest_phone: str
     check_in: date
     check_out: date
     check_in_time: str = Field(examples=["20:00"])
@@ -164,15 +166,21 @@ class BookingOut(BaseModel):
     total_price: Decimal = Field(examples=["102000"])
     price_breakdown: list[str]
     payment_reference: str | None = Field(examples=["KASPI-1A2B3C4D5E"])
+    created_at: datetime | None
+    payment_deadline: datetime | None = Field(
+        description="До какого момента нужно оплатить. После этого бронь отменяется автоматически."
+    )
 
     @classmethod
-    def from_domain(cls, booking: Booking) -> BookingOut:
+    def from_domain(cls, booking: Booking, payment_deadline: datetime | None = None) -> BookingOut:
         return cls(
             id=require_id(booking.id),
             room_type=booking.room_type,
             stay_type=booking.stay_type,
             room_number=booking.room_number if booking.room_revealed else None,
             guest_name=booking.guest.full_name,
+            guest_email=booking.guest.email,
+            guest_phone=booking.guest.phone,
             check_in=booking.check_in,
             check_out=booking.check_out,
             check_in_time=booking.stay_type.check_in_time,
@@ -184,7 +192,27 @@ class BookingOut(BaseModel):
             total_price=booking.total_price,
             price_breakdown=list(booking.price_breakdown),
             payment_reference=booking.payment_reference,
+            created_at=booking.created_at,
+            payment_deadline=payment_deadline,
         )
+
+
+class BookingCreatedOut(BookingOut):
+    access_code: str = Field(
+        description=(
+            "Секретный код брони. Показывается один раз: с ним гость смотрит, оплачивает и отменяет бронь."
+        ),
+        examples=["K7QF2-9MZRA"],
+    )
+
+
+class AdminLoginIn(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
+
+
+class AdminLoginOut(BaseModel):
+    token: str
+    expires_at: datetime
 
 
 class NotificationOut(BaseModel):
@@ -203,9 +231,12 @@ class ErrorOut(BaseModel):
 def error_responses(*codes: int) -> dict[int | str, dict[str, Any]]:
     """Описание доменных ошибок для Swagger (их возвращает обработчик в main.py)."""
     titles = {
+        401: "Нужен вход администратора или код брони",
         402: "Платёж отклонён провайдером",
+        403: "Недостаточно прав (действие только для администратора)",
         404: "Не найдено",
         409: "Недопустимый переход статуса брони (State)",
         422: "Нарушено бизнес-правило или неверные данные",
+        429: "Слишком много неудачных попыток входа",
     }
     return {code: {"model": ErrorOut, "description": titles[code]} for code in codes}

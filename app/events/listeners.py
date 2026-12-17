@@ -10,6 +10,7 @@ _MESSAGES: dict[EventType, str] = {
     EventType.BOOKING_CREATED: "Your booking #{id} is created and awaits payment.",
     EventType.BOOKING_CONFIRMED: "Payment received. Booking #{id} is confirmed. Your room: {room}.",
     EventType.BOOKING_CANCELLED: "Booking #{id} has been cancelled.",
+    EventType.BOOKING_EXPIRED: "Booking #{id} was not paid in time and has been cancelled.",
     EventType.GUEST_CHECKED_IN: "Welcome! You are checked in (booking #{id}).",
     EventType.GUEST_CHECKED_OUT: "Thank you for staying with us (booking #{id}).",
 }

@@ -1,85 +1,32 @@
-// ---------- Утилиты ----------
-const $ = (id) => document.getElementById(id);
-const locale = () => (currentLang() === "en" ? "en-US" : "ru-RU");
-const money = (v) => Number(v).toLocaleString(locale()) + " ₸";
-const escapeHtml = (s) =>
-  String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const isoDate = (d) => {
-  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
-  return local.toISOString().slice(0, 10);
-};
-const prettyDate = (iso, withYear = false) =>
-  new Date(iso + "T00:00:00").toLocaleDateString(locale(), {
-    day: "numeric",
-    month: "long",
-    ...(withYear ? { year: "numeric" } : {}),
-  });
+// Страница гостя: занятость, бронирование, «Мои брони».
+// Брони гостя хранятся на этом устройстве как пары {id, code}; код — единственный ключ к брони.
 
-function save(key, value) {
-  try { localStorage.setItem(key, value); } catch (e) { /* хранилище недоступно */ }
-}
+const MY_BOOKINGS_KEY = "myBookings";
 
-// Последние данные с сервера: нужны, чтобы перерисовать страницу при смене языка без запросов
 const state = {
   options: null,
   categories: [],
-  today: null,       // занятость на сегодня
-  forDates: null,    // занятость на выбранные даты
-  bookings: [],
+  today: null, // занятость на сегодня
+  forDates: null, // занятость на выбранные даты
+  mine: store.get(MY_BOOKINGS_KEY, []), // [{id, code}]
+  bookings: [], // загруженные брони гостя
   notifications: [],
-  selected: null,    // выбранная категория
+  selected: null, // выбранная категория
   quote: null,
   quoteError: null,
+  created: null, // только что созданная бронь (с кодом)
 };
 
-// ---------- Тема и язык ----------
-function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  $("themeLabel").textContent = t(theme === "dark" ? "theme.dark" : "theme.light");
-  save("theme", theme);
-}
-
-$("themeToggle").addEventListener("click", () => {
-  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
-});
-
-function applyLang(lang) {
-  document.documentElement.lang = lang;
-  save("lang", lang);
-  translateStatic();
-  applyTheme(document.documentElement.dataset.theme);
-  renderAll();
-}
-
-document.querySelectorAll("[data-lang]").forEach((btn) => btn.addEventListener("click", () => applyLang(btn.dataset.lang)));
-
-// ---------- API ----------
-async function api(path, options = {}) {
-  const response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const detail = Array.isArray(data.detail) ? data.detail.map((d) => d.msg).join("; ") : data.detail || response.statusText;
-    throw new Error(detail);
-  }
-  return data;
-}
-
-const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body || {}) });
-
-let toastTimer;
-function toast(message, isError = false) {
-  const el = $("toast");
-  el.textContent = message;
-  el.className = "toast" + (isError ? " error" : "");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add("hidden"), 4000);
-}
+const saveMine = () => store.set(MY_BOOKINGS_KEY, state.mine);
+const codeFor = (id) => state.mine.find((m) => m.id === id)?.code;
+const asGuest = (id) => ({ "X-Booking-Code": codeFor(id) });
 
 // ---------- Форма ----------
 const form = $("bookingForm");
 const formValue = (name) => form.elements[name].value;
 const stayType = () => form.querySelector("input[name=stay_type]:checked").value;
 const guestsCount = () => Math.max(1, Number(formValue("guests_count")) || 1);
+const PRICE_FIELDS = new Set(["check_in", "check_out", "guests_count", "stay_type", "extras"]);
 
 function payload() {
   return {
@@ -103,26 +50,6 @@ const guestFilled = () => {
 };
 
 // ---------- Отрисовка ----------
-function renderToday() {
-  const o = state.today;
-  if (!o) return;
-  $("todayLabel").textContent = t("occ.today", { date: prettyDate(o.check_in) });
-  $("todayFree").textContent = o.free;
-  $("todayOf").textContent = t("occ.freeOf", { total: o.total });
-  $("todayBusy").textContent = o.occupied;
-  $("todayFreeShort").textContent = o.free;
-  $("todayBar").style.width = (o.total ? (o.occupied / o.total) * 100 : 0) + "%";
-  $("todayCats").innerHTML = o.categories
-    .map(
-      (c) => `<div class="cat-stat">
-        <div class="cat-stat-title">${escapeHtml(c.title)}</div>
-        <div class="cat-stat-num">${t("occ.cat", { free: `<b>${c.free}</b>`, total: c.total })}</div>
-        <div class="bar thin"><div class="bar-fill" style="width:${(c.occupied / c.total) * 100}%"></div></div>
-      </div>`
-    )
-    .join("");
-}
-
 function renderCategories() {
   const free = Object.fromEntries((state.forDates?.categories || []).map((c) => [c.type, c.free]));
   const isDay = stayType() === "day";
@@ -132,7 +59,6 @@ function renderCategories() {
       const left = free[c.type];
       const tooSmall = guests > c.capacity;
       const soldOut = left === 0;
-      const disabled = tooSmall || soldOut;
       const status = tooSmall
         ? `<span class="tag muted">${t("cat.tooSmall", { n: guests })}</span>`
         : soldOut
@@ -141,7 +67,8 @@ function renderCategories() {
             ? `<span class="tag ok">${t("cat.left", { n: left })}</span>`
             : "";
       return `<button type="button" class="category ${state.selected === c.type ? "selected" : ""}"
-                data-type="${c.type}" ${disabled ? "disabled" : ""}>
+                data-type="${escapeHtml(c.type)}" aria-pressed="${state.selected === c.type}"
+                ${tooSmall || soldOut ? "disabled" : ""}>
         <div class="category-top">
           <span class="category-title">${escapeHtml(c.title)}</span>
           <span class="category-cap">👤 ${t("cat.upTo", { n: c.capacity })}</span>
@@ -159,7 +86,7 @@ function renderExtras() {
   if (!state.options) return;
   const checked = new Set([...form.querySelectorAll("input[name=extras]:checked")].map((i) => i.value));
   $("extras").innerHTML = state.options.extras
-    .map((x) => `<label><input type="checkbox" name="extras" value="${x}" ${checked.has(x) ? "checked" : ""}> ${t("extra." + x)}</label>`)
+    .map((x) => `<label><input type="checkbox" name="extras" value="${escapeHtml(x)}" ${checked.has(x) ? "checked" : ""}> ${t("extra." + x)}</label>`)
     .join("");
 }
 
@@ -187,20 +114,56 @@ function renderSummary() {
   if (!guestFilled()) box.innerHTML += `<div class="muted small">${t("booking.fillGuest")}</div>`;
 }
 
+function renderCreated() {
+  const card = $("createdCard");
+  const b = state.created;
+  if (!b) {
+    card.classList.add("hidden");
+    return;
+  }
+  card.classList.remove("hidden");
+  card.innerHTML = `
+    <h2>✅ ${t("created.title", { id: b.id })}</h2>
+    <p>${t("created.codeIntro")}</p>
+    <div class="code-box">
+      <code id="createdCode">${escapeHtml(b.access_code)}</code>
+      <button type="button" class="ghost small" id="copyCode">${t("created.copy")}</button>
+    </div>
+    <p class="muted small">${t("created.codeHint")}</p>
+    <p class="warn-text">⏱ ${t("created.payBy", { time: prettyTime(b.payment_deadline) })}</p>
+    <button type="button" class="ghost small" id="closeCreated">${t("created.close")}</button>`;
+}
+
+function minutesLeft(deadline) {
+  return Math.max(0, Math.ceil((new Date(deadline) - Date.now()) / 60000));
+}
+
 function bookingActions(b) {
-  const buttons = {
-    pending: [["pay-kaspi", "bookings.payKaspi", "primary"], ["pay-globalpay", "bookings.payGlobal"], ["cancel", "bookings.cancel", "danger"]],
-    confirmed: [["check-in", "bookings.checkIn"], ["cancel", "bookings.cancel", "danger"]],
-    checked_in: [["check-out", "bookings.checkOut"]],
-  }[b.status] || [];
+  const buttons =
+    b.status === "pending"
+      ? [["pay-kaspi", "bookings.payKaspi", "primary"], ["pay-globalpay", "bookings.payGlobal"], ["cancel", "bookings.cancel", "danger"]]
+      : b.status === "confirmed"
+        ? [["cancel", "bookings.cancel", "danger"]]
+        : [];
+  const finished = ["completed", "cancelled", "expired"].includes(b.status);
+  if (finished) buttons.push(["forget", "bookings.forget", "ghost"]);
   return buttons
     .map(([act, key, cls]) => `<button class="small ${cls || "ghost"}" data-id="${b.id}" data-act="${act}">${t(key)}</button>`)
     .join("");
 }
 
+function roomLine(b) {
+  if (b.room_number) return `<div class="room-line has-room">🔑 ${t("bookings.room", { n: escapeHtml(b.room_number) })}</div>`;
+  if (b.status === "pending" && b.payment_deadline) {
+    return `<div class="room-line warn">⏳ ${t("bookings.payWithin", { min: minutesLeft(b.payment_deadline), time: prettyTime(b.payment_deadline) })}</div>`;
+  }
+  if (b.status === "expired") return `<div class="room-line">${t("bookings.expiredHint")}</div>`;
+  return `<div class="room-line">${t("bookings.roomPending")}</div>`;
+}
+
 function renderBookings() {
   const titles = Object.fromEntries(state.categories.map((c) => [c.type, c.title]));
-  const list = state.bookings.slice().reverse();
+  const list = state.bookings.slice().sort((a, b) => b.id - a.id);
   $("bookings").innerHTML = list.length
     ? list
         .map(
@@ -209,13 +172,11 @@ function renderBookings() {
               <div class="booking-title">
                 <strong>${escapeHtml(titles[b.room_type] || b.room_type)}</strong>
                 <span class="muted">· ${t(b.stay_type === "day" ? "stay.day" : "stay.night")} · #${b.id}</span>
-                <span class="badge ${b.status}">${t("status." + b.status)}</span>
+                ${statusBadge(b.status)}
               </div>
               <div class="meta">${prettyDate(b.check_in)}, ${b.check_in_time} → ${prettyDate(b.check_out)}, ${b.check_out_time}
                 · ${b.guests_count} ${t("bookings.guests")} · <b>${money(b.total_price)}</b></div>
-              <div class="room-line ${b.room_number ? "has-room" : ""}">
-                ${b.room_number ? "🔑 " + t("bookings.room", { n: b.room_number }) : "⏳ " + t("bookings.roomPending")}
-              </div>
+              ${roomLine(b)}
             </div>
             <div class="actions">${bookingActions(b)}</div>
           </div>`
@@ -224,31 +185,14 @@ function renderBookings() {
     : `<div class="empty">${t("bookings.empty")}</div>`;
 }
 
-// Текст уведомления собираем на клиенте, чтобы он был на выбранном языке
-function notificationText(n) {
-  const key = "event." + n.event;
-  return I18N.ru[key] ? t(key, { id: n.booking_id, room: n.room || "—" }) : n.message;
-}
-
-function renderNotifications() {
-  const items = state.notifications.slice().reverse().slice(0, 20);
-  $("notifications").innerHTML = items.length
-    ? items
-        .map(
-          (n) => `<div class="item"><div>${n.channel === "sms" ? "📱" : "✉️"} ${escapeHtml(notificationText(n))}
-            <div class="meta">${n.channel} → ${escapeHtml(n.recipient)}</div></div></div>`
-        )
-        .join("")
-    : `<div class="empty">${t("notifications.empty")}</div>`;
-}
-
 function renderAll() {
-  renderToday();
+  renderOccupancy(state.today);
   renderCategories();
   renderExtras();
   renderSummary();
+  renderCreated();
   renderBookings();
-  renderNotifications();
+  renderNotificationList($("notifications"), state.notifications, { showRecipient: false });
 }
 
 // ---------- Загрузка данных ----------
@@ -260,6 +204,31 @@ async function loadAvailability() {
   const cat = state.categories.find((c) => c.type === state.selected);
   if (free === 0 || (cat && guestsCount() > cat.capacity)) state.selected = null;
   renderCategories();
+}
+
+async function loadMyBookings() {
+  const results = await Promise.all(
+    state.mine.map(async ({ id }) => {
+      try {
+        const [booking, notes] = await Promise.all([
+          api(`/bookings/${id}`, { headers: asGuest(id) }),
+          api(`/bookings/${id}/notifications`, { headers: asGuest(id) }),
+        ]);
+        return { booking, notes };
+      } catch (err) {
+        // 404: бронь удалена из базы или код больше не подходит — убираем её с устройства
+        return err.status === 404 ? { gone: id } : null;
+      }
+    })
+  );
+  const gone = results.filter((r) => r?.gone).map((r) => r.gone);
+  if (gone.length) {
+    state.mine = state.mine.filter((m) => !gone.includes(m.id));
+    saveMine();
+  }
+  const ok = results.filter((r) => r?.booking);
+  state.bookings = ok.map((r) => r.booking);
+  state.notifications = ok.flatMap((r) => r.notes).sort((a, b) => a.booking_id - b.booking_id);
 }
 
 let quoteTimer;
@@ -274,7 +243,7 @@ function updateQuote() {
     // для расчёта цены данные гостя не важны, подставляем заглушку, если поля ещё пустые
     if (!guestFilled()) body.guest = { full_name: "Guest", email: "guest@example.com", phone: "+77000000000" };
     try {
-      state.quote = await post("/bookings/quote", body);
+      state.quote = await api("/bookings/quote", { method: "POST", body });
     } catch (err) {
       state.quoteError = err.message;
     }
@@ -283,14 +252,11 @@ function updateQuote() {
 }
 
 async function refresh() {
-  [state.today, state.bookings, state.notifications] = await Promise.all([
-    api("/occupancy"),
-    api("/bookings"),
-    api("/notifications"),
-  ]);
-  renderToday();
+  const [today] = await Promise.all([api("/occupancy"), loadMyBookings()]);
+  state.today = today;
+  renderOccupancy(state.today);
   renderBookings();
-  renderNotifications();
+  renderNotificationList($("notifications"), state.notifications, { showRecipient: false });
   await loadAvailability();
 }
 
@@ -302,8 +268,6 @@ $("categories").addEventListener("click", (e) => {
   renderCategories();
   updateQuote();
 });
-
-const PRICE_FIELDS = new Set(["check_in", "check_out", "guests_count", "stay_type", "extras"]);
 
 form.addEventListener("change", async (e) => {
   if (["check_in", "check_out", "guests_count"].includes(e.target.name)) {
@@ -329,13 +293,16 @@ form.addEventListener("submit", async (e) => {
   if (btn.disabled) return;
   btn.disabled = true;
   try {
-    await post("/bookings", payload());
-    toast(t("booking.created"));
+    const booking = await api("/bookings", { method: "POST", body: payload() });
+    state.mine.push({ id: booking.id, code: booking.access_code });
+    saveMine();
+    state.created = booking;
     state.selected = null;
     state.quote = null;
+    renderCreated();
     await refresh();
     renderSummary();
-    $("bookings").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("createdCard").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (err) {
     toast(err.message, true);
     await refresh();
@@ -343,43 +310,92 @@ form.addEventListener("submit", async (e) => {
   }
 });
 
+$("createdCard").addEventListener("click", async (e) => {
+  if (e.target.id === "closeCreated") {
+    state.created = null;
+    renderCreated();
+  }
+  if (e.target.id === "copyCode") {
+    try {
+      await navigator.clipboard.writeText(state.created.access_code);
+      toast(t("created.copied"));
+    } catch (err) {
+      // буфер обмена недоступен — выделяем код, чтобы его можно было скопировать вручную
+      window.getSelection().selectAllChildren($("createdCode"));
+    }
+  }
+});
+
 $("bookings").addEventListener("click", async (e) => {
   const btn = e.target.closest("button[data-act]");
   if (!btn) return;
-  const { id, act } = btn.dataset;
-  const actions = {
-    "pay-kaspi": () => post(`/bookings/${id}/pay`, { provider: "kaspi" }),
-    "pay-globalpay": () => post(`/bookings/${id}/pay`, { provider: "globalpay" }),
-    "check-in": () => post(`/bookings/${id}/check-in`),
-    "check-out": () => post(`/bookings/${id}/check-out`),
-    cancel: () => post(`/bookings/${id}/cancel`),
-  };
-  try {
-    const booking = await actions[act]();
-    toast(act.startsWith("pay") ? t("bookings.paid", { n: booking.room_number }) : t("bookings.done"));
+  const id = Number(btn.dataset.id);
+  const act = btn.dataset.act;
+  if (act === "forget") {
+    state.mine = state.mine.filter((m) => m.id !== id);
+    saveMine();
     await refresh();
+    return;
+  }
+  if (act === "cancel" && !window.confirm(t("bookings.cancelConfirm", { id }))) return;
+  btn.disabled = true;
+  const headers = asGuest(id);
+  try {
+    if (act.startsWith("pay-")) {
+      const booking = await api(`/bookings/${id}/pay`, { method: "POST", body: { provider: act.slice(4) }, headers });
+      toast(t("bookings.paid", { n: booking.room_number }));
+      if (state.created?.id === id) state.created = null;
+      renderCreated();
+    } else {
+      await api(`/bookings/${id}/cancel`, { method: "POST", headers });
+      toast(t("bookings.cancelled"));
+    }
   } catch (err) {
     toast(err.message, true);
+  }
+  await refresh();
+});
+
+$("findForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = Number(e.target.elements.id.value);
+  const code = e.target.elements.code.value.trim();
+  try {
+    await api(`/bookings/${id}`, { headers: { "X-Booking-Code": code } });
+    state.mine = state.mine.filter((m) => m.id !== id).concat({ id, code });
+    saveMine();
+    e.target.reset();
+    toast(t("find.found", { id }));
+    await refresh();
+  } catch (err) {
+    toast(err.status === 404 ? t("find.notFound") : err.message, true);
   }
 });
 
 // ---------- Старт ----------
 async function init() {
-  translateStatic();
-  applyTheme(document.documentElement.dataset.theme);
+  setupHeader(renderAll);
 
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const after = new Date(tomorrow);
+  const today = new Date();
+  const after = new Date();
   after.setDate(after.getDate() + 2);
-  form.elements.check_in.value = isoDate(tomorrow);
+  const maxDay = new Date();
+  maxDay.setMonth(maxDay.getMonth() + 6);
+  form.elements.check_in.value = isoDate(today);
   form.elements.check_out.value = isoDate(after);
-  form.elements.check_in.min = isoDate(new Date());
+  form.elements.check_in.min = isoDate(today);
+  form.elements.check_in.max = isoDate(maxDay);
+  form.elements.check_out.min = isoDate(today);
 
   [state.options, state.categories] = await Promise.all([api("/options"), api("/rooms/categories")]);
   renderExtras();
   await refresh();
   renderSummary();
+
+  // Таймер оплаты и автоотмена: раз в 30 секунд обновляем брони гостя
+  setInterval(async () => {
+    if (state.bookings.some((b) => b.status === "pending")) await refresh();
+  }, 30000);
 }
 
 init().catch((err) => toast(err.message, true));

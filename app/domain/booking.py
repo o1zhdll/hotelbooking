@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from app.domain.booking_states import BookingState, BookingStatus, PendingState
@@ -34,6 +34,11 @@ class Booking:
     total_price: Decimal = Decimal("0")
     price_breakdown: tuple[str, ...] = ()
     payment_reference: str | None = None
+    created_at: datetime | None = None
+    # Хэш секретного кода брони (сам код знает только гость)
+    access_code_hash: str = ""
+    # Сам код: заполняется только в момент создания, чтобы показать гостю один раз. В базу не пишется
+    issued_access_code: str | None = field(default=None, repr=False, compare=False)
     id: int | None = None
     _state: BookingState = field(default_factory=PendingState, repr=False)
 
@@ -76,6 +81,15 @@ class Booking:
 
     def cancel(self) -> None:
         self._state.cancel(self)
+
+    def expire(self) -> None:
+        self._state.expire(self)
+
+    def payment_deadline(self, timeout: timedelta) -> datetime | None:
+        """До какого момента нужно оплатить. Только для неоплаченных броней."""
+        if self.status is not BookingStatus.PENDING or self.created_at is None:
+            return None
+        return self.created_at + timeout
 
     def transition_to(self, state: BookingState) -> None:
         self._state = state

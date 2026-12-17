@@ -34,6 +34,13 @@ class Settings:
         self.database_path: str = os.getenv("DATABASE_PATH", "hotel.db")
         self.day_rate_multiplier: Decimal = Decimal(os.getenv("DAY_RATE_MULTIPLIER", "2.2"))
         self.max_stay_nights: int = int(os.getenv("MAX_STAY_NIGHTS", "30"))
+        self.max_advance_months: int = int(os.getenv("MAX_ADVANCE_MONTHS", "6"))
+        self.payment_timeout_minutes: int = int(os.getenv("PAYMENT_TIMEOUT_MINUTES", "30"))
+        # Пароль администратора. Если не задан, при запуске генерируется случайный и печатается в консоль
+        self.admin_password: str | None = os.getenv("ADMIN_PASSWORD") or None
+        self.admin_session_hours: int = int(os.getenv("ADMIN_SESSION_HOURS", "8"))
+        self.admin_max_failed_logins: int = 5
+        self.admin_lockout_minutes: int = 5
         self.weekend_markup: Decimal = Decimal(os.getenv("WEEKEND_MARKUP", "0.20"))
         self.high_season_markup: Decimal = Decimal(os.getenv("HIGH_SEASON_MARKUP", "0.30"))
         self.high_season_months: frozenset[int] = frozenset({6, 7, 8, 12})

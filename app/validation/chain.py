@@ -9,6 +9,7 @@ ValidationError, либо передаёт запрос дальше. Прави
 
 from __future__ import annotations
 
+import calendar
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import date
@@ -53,6 +54,29 @@ class DateRangeValidator(Validator):
             raise ValidationError("Check-out must be after check-in")
 
 
+def add_months(day: date, months: int) -> date:
+    """31 января + 1 месяц = 28/29 февраля (последний день месяца)."""
+    month_index = day.month - 1 + months
+    year, month = day.year + month_index // 12, month_index % 12 + 1
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, min(day.day, last_day))
+
+
+class AdvanceBookingValidator(Validator):
+    """Бронировать можно не дальше чем на N месяцев вперёд (по умолчанию 6)."""
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        super().__init__()
+        self._months = (settings or Settings()).max_advance_months
+
+    def check(self, ctx: BookingRequestContext) -> None:
+        limit = add_months(ctx.today, self._months)
+        if ctx.booking.check_in > limit:
+            raise ValidationError(
+                f"Bookings are accepted at most {self._months} months ahead (until {limit})"
+            )
+
+
 class MaxStayValidator(Validator):
     def __init__(self, settings: Settings | None = None) -> None:
         super().__init__()
@@ -85,5 +109,10 @@ class AvailabilityValidator(Validator):
 
 def build_validation_chain(bookings: BookingRepository) -> Validator:
     head = DateRangeValidator()
-    head.set_next(MaxStayValidator()).set_next(CapacityValidator()).set_next(AvailabilityValidator(bookings))
+    (
+        head.set_next(AdvanceBookingValidator())
+        .set_next(MaxStayValidator())
+        .set_next(CapacityValidator())
+        .set_next(AvailabilityValidator(bookings))
+    )
     return head

@@ -6,7 +6,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from app.core.exceptions import NotFoundError, ValidationError
@@ -69,13 +69,15 @@ class SqliteBookingRepository(BookingRepository):
         try:
             with self._db.connection() as conn:
                 cur = conn.execute(
-                    """INSERT INTO bookings (room_id, room_type, stay_type,
+                    """INSERT INTO bookings (created_at, access_code_hash, room_id, room_type, stay_type,
                            guest_name, guest_email, guest_phone,
                            check_in, check_out, guests_count, extras, pricing_strategy,
                            total_price, price_breakdown,
                            payment_reference, status)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
+                        (booking.created_at or datetime.now(UTC)).isoformat(),
+                        booking.access_code_hash,
                         booking.room_id,
                         booking.room_type.value,
                         booking.stay_type.value,
@@ -157,6 +159,8 @@ class SqliteBookingRepository(BookingRepository):
             total_price=Decimal(row["total_price"]),
             price_breakdown=tuple(json.loads(row["price_breakdown"])),
             payment_reference=row["payment_reference"],
+            created_at=datetime.fromisoformat(row["created_at"]),
+            access_code_hash=row["access_code_hash"],
         )
         booking.transition_to(state_for(row["status"]))
         return booking

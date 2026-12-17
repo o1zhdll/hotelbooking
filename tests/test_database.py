@@ -18,7 +18,7 @@ from app.repositories.database import Database
 from app.repositories.sqlite import SqliteBookingRepository, SqliteRoomRepository
 from app.services.booking_facade import BookingDraft, BookingFacade
 from app.validation.chain import Validator
-from tests.conftest import TODAY
+from tests.conftest import ADMIN_PASSWORD, TODAY, code_header
 
 
 def _facade(
@@ -179,8 +179,17 @@ def test_parallel_requests_fill_exactly_available_rooms(db, facade, guest):
 
 
 # ---------- Данные переживают перезапуск ----------
+def _app(db_path):
+    return TestClient(create_app(today=lambda: TODAY, database_path=db_path, admin_password=ADMIN_PASSWORD))
+
+
+def _admin(client) -> dict:
+    token = client.post("/admin/login", json={"password": ADMIN_PASSWORD}).json()["token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
 def test_data_survives_restart(db_path, guest_json):
-    first = TestClient(create_app(today=lambda: TODAY, database_path=db_path))
+    first = _app(db_path)
     body = {
         "room_type": "presidential",
         "stay_type": "day",
@@ -191,11 +200,15 @@ def test_data_survives_restart(db_path, guest_json):
         "extras": ["breakfast"],
     }
     booking = first.post("/bookings", json=body).json()
-    paid = first.post(f"/bookings/{booking['id']}/pay", json={"provider": "kaspi"}).json()
+    paid = first.post(
+        f"/bookings/{booking['id']}/pay", json={"provider": "kaspi"}, headers=code_header(booking)
+    ).json()
 
-    restarted = TestClient(create_app(today=lambda: TODAY, database_path=db_path))
-    assert len(restarted.get("/rooms").json()) == 60  # номера не задвоились при повторном запуске
-    saved = restarted.get(f"/bookings/{booking['id']}").json()
+    restarted = _app(db_path)
+    assert len(restarted.get("/rooms", headers=_admin(restarted)).json()) == 60  # номера не задвоились
+    saved = restarted.get(
+        f"/bookings/{booking['id']}", headers=code_header(booking)
+    ).json()  # код всё ещё работает
     assert saved["status"] == "confirmed"
     assert saved["room_number"] == paid["room_number"] == "701"
     assert saved["stay_type"] == "day"
@@ -205,10 +218,49 @@ def test_data_survives_restart(db_path, guest_json):
 
 
 def test_old_database_is_recreated(db_path):
-    """Файл базы от старой версии проекта (другие категории) пересоздаётся автоматически."""
+    """Файл базы от первой версии проекта (другие категории) пересоздаётся автоматически."""
     with closing(sqlite3.connect(db_path)) as conn:
         conn.execute("CREATE TABLE rooms (id INTEGER PRIMARY KEY, number TEXT, type TEXT, base_rate TEXT)")
         conn.execute("INSERT INTO rooms (number, type, base_rate) VALUES ('101', 'standard', '20000')")
         conn.commit()
-    client = TestClient(create_app(today=lambda: TODAY, database_path=db_path))
-    assert len(client.get("/rooms").json()) == 60
+    client = _app(db_path)
+    assert len(client.get("/rooms", headers=_admin(client)).json()) == 60
+
+
+def test_v2_database_is_migrated_without_losing_bookings(db_path, guest):
+    """База предыдущей версии (v2) обновляется до v3 с сохранением броней."""
+    from app.repositories import database as db_module
+
+    # Собираем базу «как в v2»: без новых колонок и со старыми триггерами
+    old_schema = (
+        db_module.SCHEMA.replace(
+            "    created_at        TEXT    NOT NULL DEFAULT '1970-01-01T00:00:00+00:00',  -- ISO, UTC\n", ""
+        )
+        .replace(
+            "    access_code_hash  TEXT    NOT NULL DEFAULT '',  -- SHA-256 кода брони, сам код не храним\n",
+            "",
+        )
+        .replace("'cancelled', 'completed', 'expired'", "'cancelled', 'completed'")
+    )
+    assert "created_at" not in old_schema
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.executescript(old_schema)
+        conn.execute("INSERT INTO rooms (number, type, base_rate) VALUES ('701', 'presidential', '150000')")
+        conn.execute(
+            """INSERT INTO bookings (room_id, room_type, guest_name, guest_email, guest_phone,
+                   check_in, check_out, guests_count, pricing_strategy, total_price, status)
+               VALUES (1, 'presidential', 'Old Guest', 'old@mail.kz', '+77011234567',
+                       '2027-01-10', '2027-01-12', 2, 'standard', '300000', 'confirmed')"""
+        )
+        conn.execute("PRAGMA user_version = 2")
+        conn.commit()
+
+    client = _app(db_path)
+    bookings = client.get("/bookings", headers=_admin(client)).json()
+    assert [(b["guest_name"], b["status"]) for b in bookings] == [("Old Guest", "confirmed")]
+    with closing(sqlite3.connect(db_path)) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        triggers = " ".join(
+            r[0] for r in conn.execute("SELECT sql FROM sqlite_master WHERE type = 'trigger'")
+        )
+    assert "'expired'" in triggers  # триггеры обновлены

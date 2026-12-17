@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Hotel Booking — Admin</title>
+  <script>
+    (function () {
+      let theme = null, lang = null;
+      try { theme = localStorage.getItem("theme"); lang = localStorage.getItem("lang"); } catch (e) {}
+      const prefersDark = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = theme || (prefersDark ? "dark" : "light");
+      document.documentElement.lang = lang || ((navigator.language || "ru").startsWith("ru") ? "ru" : "en");
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/theme.css?v=5">
+  <link rel="stylesheet" href="/static/styles.css?v=5">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🏨 Hotel Booking <span class="brand-sub">Admin</span></div>
+    <nav>
+      <button id="logoutBtn" class="ghost small hidden" type="button" data-i18n="admin.logout"></button>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" data-lang="ru">RU</button>
+        <button type="button" data-lang="en">EN</button>
+      </div>
+      <button id="themeToggle" class="theme-toggle" type="button" data-i18n-aria="theme.toggle">
+        <span class="icon-sun">☀️</span><span class="icon-moon">🌙</span>
+        <span id="themeLabel"></span>
+      </button>
+    </nav>
+  </header>
+
+  <main class="page">
+    <!-- Вход -->
+    <section class="card login" id="loginCard">
+      <h2 data-i18n="admin.loginTitle"></h2>
+      <form id="loginForm" class="stack">
+        <label><span data-i18n="admin.password"></span>
+          <input type="password" name="password" autocomplete="current-password" required></label>
+        <button type="submit" data-i18n="admin.login"></button>
+        <p class="hint" data-i18n="admin.passwordHint"></p>
+      </form>
+    </section>
+
+    <!-- Панель -->
+    <div id="dashboard" class="hidden">
+      <section class="card occupancy">
+        <div class="occupancy-head">
+          <div>
+            <div class="eyebrow" id="todayLabel"></div>
+            <div class="big-number"><span id="todayFree">–</span> <span class="of" id="todayOf"></span></div>
+          </div>
+          <div class="occupancy-legend">
+            <span><i class="dot busy"></i><span data-i18n="occ.busy"></span>: <b id="todayBusy">–</b></span>
+            <span><i class="dot free"></i><span data-i18n="occ.free"></span>: <b id="todayFreeShort">–</b></span>
+          </div>
+        </div>
+        <div class="bar"><div class="bar-fill" id="todayBar"></div></div>
+        <div class="cat-stats" id="todayCats"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2 data-i18n="admin.bookings"></h2>
+          <div class="row filters">
+            <input id="search" type="search" data-i18n-placeholder="admin.search">
+            <select id="statusFilter">
+              <option value="" data-i18n="admin.allStatuses"></option>
+              <option value="pending" data-i18n="status.pending"></option>
+              <option value="confirmed" data-i18n="status.confirmed"></option>
+              <option value="checked_in" data-i18n="status.checked_in"></option>
+              <option value="completed" data-i18n="status.completed"></option>
+              <option value="cancelled" data-i18n="status.cancelled"></option>
+              <option value="expired" data-i18n="status.expired"></option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th data-i18n="admin.guest"></th>
+                <th data-i18n="admin.category"></th>
+                <th data-i18n="admin.room"></th>
+                <th data-i18n="admin.dates"></th>
+                <th data-i18n="admin.status"></th>
+                <th data-i18n="admin.total"></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="bookingRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span data-i18n="notifications.title"></span> <small>(Observer)</small></h2>
+        <div id="notifications" class="list"></div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/i18n.js?v=5"></script>
+  <script src="/static/common.js?v=5"></script>
+  <script src="/static/admin.js?v=5"></script>
+</body>
+</html>

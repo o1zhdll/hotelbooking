@@ -7,7 +7,7 @@ Property-based (fuzz) тесты на Hypothesis.
 упрощает сценарий до минимального и показывает его.
 """
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from hypothesis import HealthCheck, given, settings
@@ -45,11 +45,14 @@ class HotelMachine(RuleBasedStateMachine):
 
     def __init__(self):
         super().__init__()
+        self.now = datetime(2027, 1, 4, 9, 0, tzinfo=UTC)
+        self.today = TODAY
         self.facade = BookingFacade(
             rooms=InMemoryRoomRepository(),
             bookings=InMemoryBookingRepository(),
             events=EventBus(),
-            today=lambda: TODAY,
+            today=lambda: self.today,
+            now=lambda: self.now,
         )
         for n in ("101", "102", "103"):
             self.facade.add_room(RoomType.COMFORT, n, Decimal("20000"))
@@ -74,6 +77,9 @@ class HotelMachine(RuleBasedStateMachine):
     )
     def book(self, room_type, dates, stay_type, guests):
         check_in, check_out = dates
+        check_in += self.today - TODAY  # даты брони считаем от текущего «сегодня»
+        check_out += self.today - TODAY
+        self.facade.list_bookings()  # применить истечение до подсчёта оракула
         free_before = self._free_rooms_oracle(room_type, check_in, check_out)
         capacity = 2 if room_type is RoomType.COMFORT else 4
         draft = BookingDraft(room_type, GUEST, check_in, check_out, stay_type=stay_type, guests_count=guests)
@@ -87,11 +93,23 @@ class HotelMachine(RuleBasedStateMachine):
         assert booking.room_number is not None
         self.ids.append(booking.id)
 
+    @rule(minutes=st.integers(0, 45))
+    def time_passes(self, minutes):
+        """Идут минуты: неоплаченные брони должны истекать."""
+        self.now += timedelta(minutes=minutes)
+
+    @rule(days=st.integers(0, 5))
+    def days_pass(self, days):
+        """Сдвигаем «сегодня», чтобы заселение по датам иногда было возможно."""
+        self.today += timedelta(days=days)
+        self.now += timedelta(days=days)
+
     @precondition(lambda self: self.ids)
     @rule(data=st.data(), action=st.sampled_from(["pay", "check_in", "check_out", "cancel"]))
     def act(self, data, action):
         booking_id = data.draw(st.sampled_from(self.ids))
-        before = self.facade.get_booking(booking_id).status
+        booking = self.facade.get_booking(booking_id)  # здесь же истекают просроченные
+        before = booking.status
         try:
             if action == "pay":
                 self.facade.pay(booking_id, data.draw(st.sampled_from(["kaspi", "globalpay"])))
@@ -100,6 +118,14 @@ class HotelMachine(RuleBasedStateMachine):
         except InvalidTransitionError:
             assert self.facade.get_booking(booking_id).status is before, "неудачный переход изменил статус"
             return
+        except ValidationError:
+            # Единственная причина отказа здесь — заселение вне дат брони
+            assert action == "check_in" and before is BookingStatus.CONFIRMED
+            assert not (booking.check_in <= self.today < booking.check_out)
+            assert self.facade.get_booking(booking_id).status is before
+            return
+        if action == "check_in":
+            assert booking.check_in <= self.today < booking.check_out, "заселили вне дат брони"
         after = self.facade.get_booking(booking_id).status
         allowed = {
             "pay": (BookingStatus.PENDING, BookingStatus.CONFIRMED),
@@ -121,6 +147,13 @@ class HotelMachine(RuleBasedStateMachine):
                     assert not _overlap(a.check_in, a.check_out, b.check_in, b.check_out), (
                         f"номер {a.room_number} продан дважды: #{a.id} и #{b.id}"
                     )
+
+    @invariant()
+    def unpaid_bookings_expire(self):
+        deadline = self.now - self.facade.payment_timeout
+        for b in self.facade.list_bookings():  # list_bookings запускает истечение
+            if b.status is BookingStatus.PENDING:
+                assert b.created_at > deadline, f"бронь #{b.id} не оплачена 30+ минут, но не отменена"
 
     @invariant()
     def room_hidden_until_paid(self):

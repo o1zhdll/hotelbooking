@@ -20,6 +20,7 @@ class EventType(StrEnum):
     BOOKING_CREATED = "booking.created"
     BOOKING_CONFIRMED = "booking.confirmed"
     BOOKING_CANCELLED = "booking.cancelled"
+    BOOKING_EXPIRED = "booking.expired"
     GUEST_CHECKED_IN = "guest.checked_in"
     GUEST_CHECKED_OUT = "guest.checked_out"
 

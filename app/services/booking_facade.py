@@ -13,15 +13,17 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from app.core.config import Settings
 from app.core.exceptions import PaymentError, ValidationError
 from app.core.ids import require_id
+from app.domain.access_code import generate_code, hash_code
 from app.domain.allocation import BestFitAllocation, RoomAllocationStrategy
 from app.domain.booking import Booking, Guest
 from app.domain.booking_builder import BookingBuilder
+from app.domain.booking_states import BookingStatus
 from app.domain.inventory import HOTEL_CATEGORIES, room_numbers
 from app.domain.room import Room, RoomType
 from app.domain.room_factory import get_room_creator
@@ -105,6 +107,7 @@ class BookingFacade:
         today: Callable[[], date] = date.today,
         validator: Validator | None = None,
         allocation: RoomAllocationStrategy | None = None,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._rooms = rooms
         self._bookings = bookings
@@ -112,7 +115,40 @@ class BookingFacade:
         self._today = today
         self._validator = validator or build_validation_chain(bookings)
         self._allocation = allocation or BestFitAllocation()
-        self._currency = Settings().currency
+        self._now = now
+        settings = Settings()
+        self._currency = settings.currency
+        self.payment_timeout = timedelta(minutes=settings.payment_timeout_minutes)
+
+    # ---------- Неоплаченные брони ----------
+    def expire_stale(self) -> int:
+        """
+        Отменяет брони, не оплаченные за payment_timeout (30 минут), и освобождает номера.
+        Вызывается в начале каждой операции, поэтому отдельный фоновый процесс не нужен:
+        устаревшая бронь «истекает» при первом же обращении к системе.
+        """
+        deadline = self._now() - self.payment_timeout
+        stale = [
+            b
+            for b in self._bookings.all()
+            if b.status is BookingStatus.PENDING and b.created_at is not None and b.created_at <= deadline
+        ]
+        if not stale:
+            return 0
+        expired = []
+        with self._bookings.atomic():
+            for candidate in stale:
+                booking = self._bookings.get(require_id(candidate.id))
+                if booking.status is BookingStatus.PENDING:  # могли оплатить параллельно
+                    booking.expire()
+                    self._bookings.update(booking)
+                    expired.append(booking)
+        for booking in expired:
+            self._publish(EventType.BOOKING_EXPIRED, booking)
+        return len(expired)
+
+    def payment_deadline(self, booking: Booking) -> datetime | None:
+        return booking.payment_deadline(self.payment_timeout)
 
     # ---------- Номерной фонд ----------
     def seed_inventory(self) -> int:
@@ -159,6 +195,7 @@ class BookingFacade:
 
     def occupancy(self, check_in: date | None = None, check_out: date | None = None) -> Occupancy:
         """Сколько номеров каждой категории занято на даты. Без дат — на сегодняшнюю ночь."""
+        self.expire_stale()
         check_in = check_in or self._today()
         check_out = check_out or check_in + timedelta(days=1)
         if check_out <= check_in:
@@ -186,6 +223,7 @@ class BookingFacade:
 
     # ---------- Расчёт цены ----------
     def quote(self, draft: BookingDraft) -> Quote:
+        self.expire_stale()
         booking = self._build(draft)
         room = self._allocate(booking)
         self._validator.validate(BookingRequestContext(booking, room, self._today()))
@@ -194,7 +232,12 @@ class BookingFacade:
 
     # ---------- Жизненный цикл брони ----------
     def create_booking(self, draft: BookingDraft) -> Booking:
+        """Создаёт бронь. Секретный код возвращается один раз в booking.issued_access_code."""
+        self.expire_stale()
         booking = self._build(draft)
+        code = generate_code()
+        booking.access_code_hash = hash_code(code)
+        booking.created_at = self._now()
 
         # Подбор номера, проверка и запись — одна атомарная операция:
         # параллельный запрос дождётся окончания и увидит этот номер занятым.
@@ -207,6 +250,7 @@ class BookingFacade:
             booking.price_breakdown = tuple(price.breakdown())
             self._bookings.add(booking)
 
+        booking.issued_access_code = code
         self._publish(EventType.BOOKING_CREATED, booking)
         return booking
 
@@ -216,6 +260,7 @@ class BookingFacade:
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
 
+        self.expire_stale()  # просроченную бронь оплатить уже нельзя
         # Атомарно, чтобы одну бронь нельзя было оплатить дважды параллельными запросами
         with self._bookings.atomic():
             booking = self._bookings.get(booking_id)
@@ -239,14 +284,18 @@ class BookingFacade:
         return booking
 
     def check_in(self, booking_id: int) -> Booking:
+        self.expire_stale()
         with self._bookings.atomic():
             booking = self._bookings.get(booking_id)
+            if booking.status is BookingStatus.CONFIRMED:
+                self._ensure_check_in_date(booking)
             booking.start_stay()
             self._bookings.update(booking)
         self._publish(EventType.GUEST_CHECKED_IN, booking)
         return booking
 
     def check_out(self, booking_id: int) -> Booking:
+        self.expire_stale()
         with self._bookings.atomic():
             booking = self._bookings.get(booking_id)
             booking.finish_stay()
@@ -255,6 +304,7 @@ class BookingFacade:
         return booking
 
     def cancel(self, booking_id: int) -> Booking:
+        self.expire_stale()
         with self._bookings.atomic():
             booking = self._bookings.get(booking_id)
             booking.cancel()
@@ -263,12 +313,22 @@ class BookingFacade:
         return booking
 
     def get_booking(self, booking_id: int) -> Booking:
+        self.expire_stale()
         return self._bookings.get(booking_id)
 
     def list_bookings(self) -> list[Booking]:
+        self.expire_stale()
         return self._bookings.all()
 
     # ---------- Внутренние шаги ----------
+    def _ensure_check_in_date(self, booking: Booking) -> None:
+        """Заселить можно с даты заезда и до даты выезда."""
+        today = self._today()
+        if today < booking.check_in:
+            raise ValidationError(f"Check-in is possible from {booking.check_in.isoformat()}")
+        if today >= booking.check_out:
+            raise ValidationError("The stay dates have already passed")
+
     @staticmethod
     def _build(draft: BookingDraft) -> Booking:
         builder = (

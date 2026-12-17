@@ -6,8 +6,10 @@
 допустимы. Booking делегирует вызовы текущему объекту-состоянию.
 
     PENDING --pay--> CONFIRMED --check_in--> CHECKED_IN --check_out--> COMPLETED
-       |                 |
-       +-----cancel------+--> CANCELLED
+       |   |             |
+       |   +-----cancel--+--> CANCELLED
+       |
+       +--(не оплачена за 30 минут)--> EXPIRED
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ class BookingStatus(StrEnum):
     CHECKED_IN = "checked_in"
     COMPLETED = "completed"
     CANCELLED = "cancelled"
+    EXPIRED = "expired"
 
 
 class BookingState(ABC):
@@ -47,6 +50,9 @@ class BookingState(ABC):
 
     def cancel(self, booking: Booking) -> None:
         self._reject("cancel")
+
+    def expire(self, booking: Booking) -> None:
+        self._reject("expire")
 
     @property
     def blocks_room(self) -> bool:
@@ -68,6 +74,9 @@ class PendingState(BookingState):
 
     def cancel(self, booking: Booking) -> None:
         booking.transition_to(CancelledState())
+
+    def expire(self, booking: Booking) -> None:
+        booking.transition_to(ExpiredState())
 
 
 class ConfirmedState(BookingState):
@@ -103,8 +112,19 @@ class CancelledState(BookingState):
         return False
 
 
+class ExpiredState(BookingState):
+    """Бронь не оплатили вовремя: номер освобождается, оплатить её уже нельзя."""
+
+    status = BookingStatus.EXPIRED
+
+    @property
+    def blocks_room(self) -> bool:
+        return False
+
+
 _STATE_BY_STATUS: dict[BookingStatus, type[BookingState]] = {
-    cls.status: cls for cls in (PendingState, ConfirmedState, CheckedInState, CompletedState, CancelledState)
+    cls.status: cls
+    for cls in (PendingState, ConfirmedState, CheckedInState, CompletedState, CancelledState, ExpiredState)
 }
 
 

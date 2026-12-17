@@ -68,9 +68,11 @@ stateDiagram-v2
     Pending --> Cancelled : cancel
     Confirmed --> CheckedIn : check_in
     Confirmed --> Cancelled : cancel
+    Pending --> Expired : не оплачена 30 минут
     CheckedIn --> Completed : check_out
     Completed --> [*]
     Cancelled --> [*]
+    Expired --> [*]
 ```
 
 ## 4. Strategy + Decorator — расчёт цены
@@ -171,4 +173,26 @@ sequenceDiagram
     F->>F: booking.confirm()  [State]
     F->>B: publish(BOOKING_CONFIRMED)
     B-->>U: email + SMS
+```
+
+## 8. Proxy — права доступа
+
+```mermaid
+classDiagram
+    class BookingOperations {
+        <<interface>>
+        +get_booking(id)
+        +pay(id, provider)
+        +cancel(id)
+        +check_in(id)
+        +check_out(id)
+        +list_bookings()
+    }
+    BookingOperations <|.. BookingFacade : real subject
+    BookingOperations <|.. BookingAccessProxy : proxy
+    BookingAccessProxy --> BookingFacade : delegates after check
+    BookingAccessProxy --> Principal
+    class Principal
+    Principal <|-- GuestPrincipal : X-Booking-Code
+    Principal <|-- AdminPrincipal : Bearer token
 ```
