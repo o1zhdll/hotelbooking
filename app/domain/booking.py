@@ -34,6 +34,9 @@ class Booking:
     total_price: Decimal = Decimal("0")
     price_breakdown: tuple[str, ...] = ()
     payment_reference: str | None = None
+    payment_provider: str | None = None  # через кого платили: через него же и возвращаем
+    refund_reference: str | None = None
+    client_ip: str | None = None  # кто создал бронь: для лимита неоплаченных, наружу не отдаём
     created_at: datetime | None = None
     # Хэш секретного кода брони (сам код знает только гость)
     access_code_hash: str = ""
@@ -58,6 +61,10 @@ class Booking:
     def room_revealed(self) -> bool:
         """Номер комнаты сообщаем гостю только после оплаты."""
         return self.status in (BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN, BookingStatus.COMPLETED)
+
+    def refund_due(self, today: date) -> bool:
+        """Полный возврат положен, если оплаченную бронь отменяют не позже дня заезда."""
+        return self._state.refundable and self.payment_reference is not None and today <= self.check_in
 
     def assign_room(self, room_id: int, room_number: str) -> None:
         self.room_id = room_id

@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS bookings (
     total_price       TEXT    NOT NULL,              -- Decimal строкой, без потерь точности
     price_breakdown   TEXT    NOT NULL DEFAULT '[]',
     payment_reference TEXT,
+    payment_provider  TEXT,                          -- kaspi / globalpay: через кого возвращать деньги
+    refund_reference  TEXT,                          -- заполнено, если деньги возвращены
+    client_ip         TEXT,                          -- для лимита неоплаченных броней
     status            TEXT    NOT NULL DEFAULT 'pending',
     created_at        TEXT    NOT NULL DEFAULT '1970-01-01T00:00:00+00:00',  -- ISO, UTC
     access_code_hash  TEXT    NOT NULL DEFAULT '',  -- SHA-256 кода брони, сам код не храним
@@ -86,7 +89,8 @@ OVERLAP_ERROR = "ROOM_ALREADY_BOOKED"
 #   v1 → другие категории номеров: таблицы пересоздаются (несовместимые данные).
 #   v2 → v3: добавлены created_at и access_code_hash, триггеры учитывают статус expired.
 #            Данные сохраняются.
-SCHEMA_VERSION = 3
+#   v3 → v4: payment_provider, refund_reference (возврат денег) и client_ip (лимит). Данные сохраняются.
+SCHEMA_VERSION = 4
 
 
 class Database:
@@ -111,13 +115,38 @@ class Database:
         has_tables = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'rooms'").fetchone()
         if not has_tables or version == SCHEMA_VERSION:
             return
+        if version > SCHEMA_VERSION:
+            # База от более новой версии проекта: удалять чужие данные нельзя
+            raise RuntimeError(
+                f"Database schema v{version} is newer than supported v{SCHEMA_VERSION}. "
+                "Update the project or set another DATABASE_PATH"
+            )
         if version == 2:
             conn.executescript(
                 """
+                BEGIN IMMEDIATE;
                 ALTER TABLE bookings ADD COLUMN created_at TEXT NOT NULL DEFAULT '1970-01-01T00:00:00+00:00';
                 ALTER TABLE bookings ADD COLUMN access_code_hash TEXT NOT NULL DEFAULT '';
                 DROP TRIGGER IF EXISTS no_overlap_insert;
                 DROP TRIGGER IF EXISTS no_overlap_update;
+                PRAGMA user_version = 3;
+                COMMIT;
+                """
+            )
+            version = 3
+        if version == 3:
+            # Провайдера старых оплат узнаём по виду ссылки на платёж
+            conn.executescript(
+                """
+                BEGIN IMMEDIATE;
+                ALTER TABLE bookings ADD COLUMN payment_provider TEXT;
+                ALTER TABLE bookings ADD COLUMN refund_reference TEXT;
+                ALTER TABLE bookings ADD COLUMN client_ip TEXT;
+                UPDATE bookings SET payment_provider = 'kaspi' WHERE payment_reference LIKE 'KASPI-%';
+                UPDATE bookings SET payment_provider = 'globalpay'
+                WHERE substr(payment_reference, 1, 3) = 'gp_';
+                PRAGMA user_version = 4;
+                COMMIT;
                 """
             )
             return
@@ -148,13 +177,14 @@ class Database:
             yield active
             return
         conn = self._connect()
-        conn.execute("BEGIN IMMEDIATE")
-        self._local.conn = conn
         try:
+            conn.execute("BEGIN IMMEDIATE")
+            self._local.conn = conn
             yield conn
             conn.execute("COMMIT")
         except BaseException:
-            conn.execute("ROLLBACK")
+            if conn.in_transaction:  # BEGIN мог не выполниться, если база занята
+                conn.execute("ROLLBACK")
             raise
         finally:
             self._local.conn = None

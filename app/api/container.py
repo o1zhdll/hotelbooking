@@ -49,7 +49,12 @@ def build_container(
     events.subscribe_all(EmailNotifier(outbox))
     events.subscribe_all(audit)
     sms = SmsNotifier(outbox)
-    for event_type in (EventType.BOOKING_CONFIRMED, EventType.BOOKING_CANCELLED, EventType.BOOKING_EXPIRED):
+    for event_type in (
+        EventType.BOOKING_CONFIRMED,
+        EventType.BOOKING_CANCELLED,
+        EventType.BOOKING_REFUNDED,
+        EventType.BOOKING_EXPIRED,
+    ):
         events.subscribe(event_type, sms)
 
     facade = BookingFacade(

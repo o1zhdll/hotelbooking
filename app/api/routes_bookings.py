@@ -18,12 +18,13 @@ from app.api.schemas import (
     BookingCreate,
     BookingCreatedOut,
     BookingOut,
+    EntityId,
     NotificationOut,
     PaymentIn,
     QuoteOut,
     error_responses,
 )
-from app.api.security import bearer_token
+from app.api.security import bearer_token, client_key
 from app.domain.booking import Booking, Guest
 from app.domain.stay import StayType
 from app.events.listeners import Notification
@@ -40,7 +41,7 @@ GUEST_OR_ADMIN = error_responses(401)
 ADMIN_ONLY = error_responses(401, 403)
 
 
-def _to_draft(body: BookingCreate) -> BookingDraft:
+def _to_draft(body: BookingCreate, client_ip: str | None = None) -> BookingDraft:
     return BookingDraft(
         room_type=body.room_type,
         stay_type=body.stay_type,
@@ -50,6 +51,7 @@ def _to_draft(body: BookingCreate) -> BookingDraft:
         guests_count=body.guests_count,
         extras=tuple(body.extras),
         pricing_strategy=body.pricing_strategy,
+        client_ip=client_ip,
     )
 
 
@@ -79,10 +81,17 @@ def quote(body: BookingCreate, facade: BookingFacade = Depends(get_facade)) -> Q
     return QuoteOut(total=q.total, currency=q.currency, breakdown=q.breakdown)
 
 
-@router.post("/bookings", response_model=BookingCreatedOut, status_code=status.HTTP_201_CREATED)
-def create_booking(body: BookingCreate, facade: BookingFacade = Depends(get_facade)) -> BookingCreatedOut:
+@router.post(
+    "/bookings",
+    response_model=BookingCreatedOut,
+    status_code=status.HTTP_201_CREATED,
+    responses=error_responses(429),
+)
+def create_booking(
+    body: BookingCreate, request: Request, facade: BookingFacade = Depends(get_facade)
+) -> BookingCreatedOut:
     """Создаёт бронь. В ответе — секретный код (access_code), он показывается только один раз."""
-    booking = facade.create_booking(_to_draft(body))
+    booking = facade.create_booking(_to_draft(body, client_key(request)))
     return BookingCreatedOut(
         **_out(booking, facade).model_dump(),
         access_code=booking.issued_access_code or "",
@@ -92,7 +101,7 @@ def create_booking(body: BookingCreate, facade: BookingFacade = Depends(get_faca
 # ---------- Гость (свой код) или админ ----------
 @router.get("/bookings/{booking_id}", response_model=BookingOut, responses=GUEST_OR_ADMIN)
 def get_booking(
-    booking_id: int,
+    booking_id: EntityId,
     access: BookingAccessProxy = Depends(get_access),
     facade: BookingFacade = Depends(get_facade),
 ) -> BookingOut:
@@ -105,7 +114,7 @@ def get_booking(
     responses={**GUEST_OR_ADMIN, **error_responses(402, 409)},
 )
 def pay(
-    booking_id: int,
+    booking_id: EntityId,
     body: PaymentIn,
     access: BookingAccessProxy = Depends(get_access),
     facade: BookingFacade = Depends(get_facade),
@@ -116,13 +125,14 @@ def pay(
 @router.post(
     "/bookings/{booking_id}/cancel",
     response_model=BookingOut,
-    responses={**GUEST_OR_ADMIN, **error_responses(409)},
+    responses={**GUEST_OR_ADMIN, **error_responses(402, 409)},
 )
 def cancel(
-    booking_id: int,
+    booking_id: EntityId,
     access: BookingAccessProxy = Depends(get_access),
     facade: BookingFacade = Depends(get_facade),
 ) -> BookingOut:
+    """Отмена. Оплаченная бронь: полный возврат денег, если отменить не позже дня заезда."""
     return _out(access.cancel(booking_id), facade)
 
 
@@ -130,7 +140,7 @@ def cancel(
     "/bookings/{booking_id}/notifications", response_model=list[NotificationOut], responses=GUEST_OR_ADMIN
 )
 def booking_notifications(
-    booking_id: int, access: BookingAccessProxy = Depends(get_access)
+    booking_id: EntityId, access: BookingAccessProxy = Depends(get_access)
 ) -> list[NotificationOut]:
     """Уведомления по одной брони (Observer)."""
     return _notifications(access.notifications_for(booking_id))
@@ -150,7 +160,7 @@ def list_bookings(
     responses={**ADMIN_ONLY, **error_responses(409)},
 )
 def check_in(
-    booking_id: int,
+    booking_id: EntityId,
     access: BookingAccessProxy = Depends(get_access),
     facade: BookingFacade = Depends(get_facade),
 ) -> BookingOut:
@@ -164,7 +174,7 @@ def check_in(
     responses={**ADMIN_ONLY, **error_responses(409)},
 )
 def check_out(
-    booking_id: int,
+    booking_id: EntityId,
     access: BookingAccessProxy = Depends(get_access),
     facade: BookingFacade = Depends(get_facade),
 ) -> BookingOut:
@@ -182,8 +192,7 @@ def notifications(access: BookingAccessProxy = Depends(get_access)) -> list[Noti
 def admin_login(
     body: AdminLoginIn, request: Request, container: Container = Depends(get_container)
 ) -> AdminLoginOut:
-    client = request.client.host if request.client else "unknown"
-    token, expires = container.auth.login(body.password, client)
+    token, expires = container.auth.login(body.password, client_key(request))
     return AdminLoginOut(token=token, expires_at=expires)
 
 

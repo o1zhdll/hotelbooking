@@ -18,6 +18,11 @@ class KaspiPayClient:
             return {"status": "REJECTED", "reason": "invalid amount"}
         return {"status": "SUCCESS", "txn": f"KASPI-{uuid.uuid4().hex[:10].upper()}", "comment": comment}
 
+    def return_transfer(self, txn: str, amount_tenge: int) -> dict:
+        if not txn.startswith("KASPI-") or amount_tenge <= 0:
+            return {"status": "REJECTED", "reason": "unknown transaction or invalid amount"}
+        return {"status": "SUCCESS", "txn": f"KASPI-R-{uuid.uuid4().hex[:10].upper()}"}
+
 
 @dataclass
 class GlobalPayCharge:
@@ -33,3 +38,8 @@ class GlobalPayApi:
         if amount_minor <= 0:
             return GlobalPayCharge(id="", succeeded=False, failure_message="amount must be positive")
         return GlobalPayCharge(id=f"gp_{uuid.uuid4().hex[:12]}", succeeded=True)
+
+    def create_refund(self, charge_id: str, amount_minor: int) -> GlobalPayCharge:
+        if not charge_id.startswith("gp_") or amount_minor <= 0:
+            return GlobalPayCharge(id="", succeeded=False, failure_message="unknown charge or invalid amount")
+        return GlobalPayCharge(id=f"gpr_{uuid.uuid4().hex[:12]}", succeeded=True)

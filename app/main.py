@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.api import routes_bookings, routes_rooms
@@ -22,6 +24,7 @@ from app.core.exceptions import (
     PaymentError,
     PermissionDeniedError,
     TooManyAttemptsError,
+    UnpaidLimitError,
     ValidationError,
 )
 
@@ -31,11 +34,18 @@ _STATUS_BY_ERROR: dict[type[DomainError], int] = {
     AuthenticationError: 401,
     PermissionDeniedError: 403,
     TooManyAttemptsError: 429,
+    UnpaidLimitError: 429,
     NotFoundError: 404,
     ValidationError: 422,
     InvalidTransitionError: 409,
     PaymentError: 402,
 }
+
+
+def _error_response(code: int, detail: object, headers: dict[str, str] | None = None) -> Response:
+    """JSON только из ASCII: «битый» Unicode из запроса экранируется, а не роняет ответ с ошибкой 500."""
+    body = json.dumps({"detail": detail})
+    return Response(body, status_code=code, headers=headers, media_type="application/json")
 
 
 def _utc_now() -> datetime:
@@ -58,10 +68,17 @@ def create_app(
     app.state.container = build_container(today, database_path, now, admin_password)
 
     @app.exception_handler(DomainError)
-    async def handle_domain_error(_: Request, exc: DomainError) -> JSONResponse:
+    async def handle_domain_error(_: Request, exc: DomainError) -> Response:
         code = next((c for t, c in _STATUS_BY_ERROR.items() if isinstance(exc, t)), 400)
         headers = {"WWW-Authenticate": "Bearer"} if code == 401 else None
-        return JSONResponse(status_code=code, content={"detail": str(exc)}, headers=headers)
+        return _error_response(code, str(exc), headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_invalid_input(_: Request, exc: RequestValidationError) -> Response:
+        # Стандартный обработчик возвращает и само значение (input): на NaN и «битом» Unicode
+        # это давало ошибку 500, а при входе администратора в ответ попадал введённый пароль.
+        detail = [{"type": e["type"], "loc": e["loc"], "msg": e["msg"]} for e in exc.errors()]
+        return _error_response(422, detail)
 
     app.include_router(routes_rooms.router)
     app.include_router(routes_bookings.router)

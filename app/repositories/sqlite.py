@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from app.core.exceptions import NotFoundError, ValidationError
 from app.domain.booking import Booking, Guest
-from app.domain.booking_states import state_for
+from app.domain.booking_states import BookingStatus, state_for
 from app.domain.room import Room, RoomType
 from app.domain.room_factory import get_room_creator
 from app.domain.stay import StayType
@@ -73,8 +73,8 @@ class SqliteBookingRepository(BookingRepository):
                            guest_name, guest_email, guest_phone,
                            check_in, check_out, guests_count, extras, pricing_strategy,
                            total_price, price_breakdown,
-                           payment_reference, status)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                           payment_reference, payment_provider, refund_reference, client_ip, status)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         (booking.created_at or datetime.now(UTC)).isoformat(),
                         booking.access_code_hash,
@@ -92,11 +92,14 @@ class SqliteBookingRepository(BookingRepository):
                         str(booking.total_price),
                         json.dumps(list(booking.price_breakdown), ensure_ascii=False),
                         booking.payment_reference,
+                        booking.payment_provider,
+                        booking.refund_reference,
+                        booking.client_ip,
                         booking.status.value,
                     ),
                 )
         except sqlite3.IntegrityError as exc:
-            raise self._translate(exc, booking) from exc
+            raise self._translate(exc) from exc
         booking.id = cur.lastrowid
         return booking
 
@@ -104,11 +107,18 @@ class SqliteBookingRepository(BookingRepository):
         try:
             with self._db.connection() as conn:
                 conn.execute(
-                    "UPDATE bookings SET status = ?, payment_reference = ? WHERE id = ?",
-                    (booking.status.value, booking.payment_reference, booking.id),
+                    """UPDATE bookings SET status = ?, payment_reference = ?, payment_provider = ?,
+                           refund_reference = ? WHERE id = ?""",
+                    (
+                        booking.status.value,
+                        booking.payment_reference,
+                        booking.payment_provider,
+                        booking.refund_reference,
+                        booking.id,
+                    ),
                 )
         except sqlite3.IntegrityError as exc:
-            raise self._translate(exc, booking) from exc
+            raise self._translate(exc) from exc
 
     def get(self, booking_id: int) -> Booking:
         with self._db.connection() as conn:
@@ -129,17 +139,22 @@ class SqliteBookingRepository(BookingRepository):
             ).fetchall()
         return [self._to_booking(r) for r in rows]
 
+    def count_unpaid(self, client_ip: str) -> int:
+        with self._db.connection() as conn:
+            return conn.execute(
+                "SELECT COUNT(*) FROM bookings WHERE status = ? AND client_ip = ?",
+                (BookingStatus.PENDING.value, client_ip),
+            ).fetchone()[0]
+
     @contextmanager
     def atomic(self) -> Iterator[None]:
         with self._db.transaction():
             yield
 
     @staticmethod
-    def _translate(exc: sqlite3.IntegrityError, booking: Booking) -> Exception:
+    def _translate(exc: sqlite3.IntegrityError) -> Exception:
         if OVERLAP_ERROR in str(exc):
-            return ValidationError(
-                f"Room {booking.room_number or booking.room_id} is already booked for these dates"
-            )
+            return ValidationError("The room is already booked for these dates")
         return ValidationError(f"Cannot save booking: {exc}")
 
     @staticmethod
@@ -159,6 +174,9 @@ class SqliteBookingRepository(BookingRepository):
             total_price=Decimal(row["total_price"]),
             price_breakdown=tuple(json.loads(row["price_breakdown"])),
             payment_reference=row["payment_reference"],
+            payment_provider=row["payment_provider"],
+            refund_reference=row["refund_reference"],
+            client_ip=row["client_ip"],
             created_at=datetime.fromisoformat(row["created_at"]),
             access_code_hash=row["access_code_hash"],
         )

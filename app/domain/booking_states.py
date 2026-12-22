@@ -59,6 +59,11 @@ class BookingState(ABC):
         """Занимает ли бронь номер на свои даты."""
         return True
 
+    @property
+    def refundable(self) -> bool:
+        """Нужно ли при отмене возвращать деньги (бронь оплачена, но гость ещё не заселён)."""
+        return False
+
     def _reject(self, action: str) -> None:
         raise InvalidTransitionError(f"Cannot {action} a booking in status '{self.status.value}'")
 
@@ -81,6 +86,10 @@ class PendingState(BookingState):
 
 class ConfirmedState(BookingState):
     status = BookingStatus.CONFIRMED
+
+    @property
+    def refundable(self) -> bool:
+        return True
 
     def check_in(self, booking: Booking) -> None:
         booking.transition_to(CheckedInState())

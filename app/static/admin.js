@@ -22,6 +22,11 @@ function showDashboard(loggedIn) {
 function logout(message) {
   state.token = null;
   store.remove(TOKEN_KEY, sessionStorage);
+  // Контакты гостей не должны оставаться на странице после выхода
+  state.bookings = [];
+  state.notifications = [];
+  renderRows();
+  renderNotificationList($("notifications"), []);
   showDashboard(false);
   if (message) toast(message, true);
 }
@@ -76,7 +81,9 @@ function renderRows() {
             <td>${statusBadge(b.status)}${
               b.status === "pending" && b.payment_deadline
                 ? `<div class="meta">${t("admin.payUntil", { time: prettyTime(b.payment_deadline) })}</div>`
-                : ""
+                : b.refund_reference
+                  ? `<div class="meta">${t("admin.refunded")}</div>`
+                  : ""
             }</td>
             <td>${money(b.total_price)}</td>
             <td class="row-actions">${actionsFor(b)}</td>
@@ -134,7 +141,7 @@ $("bookingRows").addEventListener("click", async (e) => {
   const btn = e.target.closest("button[data-act]");
   if (!btn) return;
   const { id, act } = btn.dataset;
-  if (act === "cancel" && !window.confirm(t("bookings.cancelConfirm", { id }))) return;
+  if (act === "cancel" && !window.confirm(cancelQuestion(state.bookings.find((b) => b.id === Number(id))))) return;
   btn.disabled = true;
   try {
     await adminApi(`/bookings/${id}/${act}`, { method: "POST" });

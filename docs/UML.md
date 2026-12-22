@@ -67,7 +67,7 @@ stateDiagram-v2
     Pending --> Confirmed : pay
     Pending --> Cancelled : cancel
     Confirmed --> CheckedIn : check_in
-    Confirmed --> Cancelled : cancel
+    Confirmed --> Cancelled : cancel + возврат денег
     Pending --> Expired : не оплачена 30 минут
     CheckedIn --> Completed : check_out
     Completed --> [*]
@@ -86,7 +86,6 @@ classDiagram
     PricingStrategy <|.. StandardPricing
     PricingStrategy <|.. WeekendPricing
     PricingStrategy <|.. SeasonalPricing
-    PricingStrategy <|.. LongStayPricing
     PricingStrategy <|.. DynamicPricing
 
     class PriceComponent {
@@ -110,11 +109,12 @@ classDiagram
     class PaymentGateway {
         <<interface>>
         +pay(PaymentRequest) PaymentResult
+        +refund(RefundRequest) PaymentResult
     }
     PaymentGateway <|.. KaspiPayAdapter
     PaymentGateway <|.. GlobalPayAdapter
-    KaspiPayAdapter --> KaspiPayClient : make_transfer(phone, tenge)
-    GlobalPayAdapter --> GlobalPayApi : charge(cents, currency)
+    KaspiPayAdapter --> KaspiPayClient : make_transfer / return_transfer
+    GlobalPayAdapter --> GlobalPayApi : charge / create_refund
 ```
 
 ## 6. Observer + Chain of Responsibility
@@ -146,6 +146,7 @@ classDiagram
     Validator <|-- MaxStayValidator
     Validator <|-- CapacityValidator
     Validator <|-- AvailabilityValidator
+    Validator <|-- UnpaidLimitValidator
 ```
 
 ## 7. Последовательность: создание и оплата брони

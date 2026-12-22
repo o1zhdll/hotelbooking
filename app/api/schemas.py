@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 
+from fastapi import Path
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.core.ids import require_id
@@ -13,6 +14,12 @@ from app.domain.booking import Booking
 from app.domain.room import Room, RoomType
 from app.domain.stay import StayType
 from app.services.booking_facade import CategoryInfo, Occupancy
+
+# id в SQLite — 64-битное целое: большее число база не примет (раньше это давало ошибку 500)
+EntityId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+
+# Даты для примера в Swagger: считаются от запуска, чтобы пример не устарел (правило «до 6 месяцев»)
+_EXAMPLE_CHECK_IN = date.today() + timedelta(days=14)
 
 
 class RoomOut(BaseModel):
@@ -98,7 +105,7 @@ class GuestIn(BaseModel):
 
     full_name: str = Field(min_length=2, max_length=100, examples=["Olzhas Nurlanov"])
     email: EmailStr = Field(max_length=254, examples=["olzhas@example.com"])
-    phone: str = Field(pattern=r"^\+?\d{10,15}$", examples=["+77011234567"])
+    phone: str = Field(pattern=r"^\+?[0-9]{10,15}$", examples=["+77011234567"])
 
 
 class BookingCreate(BaseModel):
@@ -122,8 +129,8 @@ class BookingCreate(BaseModel):
                         "email": "olzhas@example.com",
                         "phone": "+77011234567",
                     },
-                    "check_in": "2027-07-02",
-                    "check_out": "2027-07-05",
+                    "check_in": _EXAMPLE_CHECK_IN.isoformat(),
+                    "check_out": (_EXAMPLE_CHECK_IN + timedelta(days=3)).isoformat(),
                     "guests_count": 2,
                     "extras": ["breakfast", "airport_transfer"],
                     "pricing_strategy": "standard",
@@ -166,6 +173,10 @@ class BookingOut(BaseModel):
     total_price: Decimal = Field(examples=["102000"])
     price_breakdown: list[str]
     payment_reference: str | None = Field(examples=["KASPI-1A2B3C4D5E"])
+    refund_reference: str | None = Field(
+        description="Ссылка на возврат. Заполнена, если оплаченную бронь отменили и деньги вернули.",
+        examples=[None],
+    )
     created_at: datetime | None
     payment_deadline: datetime | None = Field(
         description="До какого момента нужно оплатить. После этого бронь отменяется автоматически."
@@ -192,6 +203,7 @@ class BookingOut(BaseModel):
             total_price=booking.total_price,
             price_breakdown=list(booking.price_breakdown),
             payment_reference=booking.payment_reference,
+            refund_reference=booking.refund_reference,
             created_at=booking.created_at,
             payment_deadline=payment_deadline,
         )
@@ -237,6 +249,6 @@ def error_responses(*codes: int) -> dict[int | str, dict[str, Any]]:
         404: "Не найдено",
         409: "Недопустимый переход статуса брони (State)",
         422: "Нарушено бизнес-правило или неверные данные",
-        429: "Слишком много неудачных попыток входа",
+        429: "Слишком много попыток входа или неоплаченных броней",
     }
     return {code: {"model": ErrorOut, "description": titles[code]} for code in codes}

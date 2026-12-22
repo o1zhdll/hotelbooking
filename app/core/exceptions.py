@@ -21,6 +21,10 @@ class PaymentError(DomainError):
     """Платёж отклонён или провайдер недоступен."""
 
 
+class UnpaidLimitError(DomainError):
+    """У клиента слишком много неоплаченных броней (HTTP 429)."""
+
+
 class AuthenticationError(DomainError):
     """Нет учётных данных или они неверны (HTTP 401)."""
 

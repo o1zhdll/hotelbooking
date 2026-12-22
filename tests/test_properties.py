@@ -284,7 +284,7 @@ json_values = st.recursive(
 )
 def test_api_never_returns_500(client, body, endpoint):
     response = client.post(endpoint, json=body)
-    assert response.status_code in (201, 200, 404, 409, 422), response.text
+    assert response.status_code in (201, 200, 404, 409, 422, 429), response.text
 
 
 @settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])

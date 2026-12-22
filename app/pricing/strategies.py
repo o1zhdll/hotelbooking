@@ -72,26 +72,8 @@ class SeasonalPricing(PricingStrategy):
         return money(Decimal(total))
 
 
-class LongStayPricing(PricingStrategy):
-    """Скидка за длительное проживание."""
-
-    name = "long_stay"
-
-    def __init__(self, settings: Settings | None = None) -> None:
-        cfg = settings or Settings()
-        self._min_nights = cfg.long_stay_nights
-        self._discount = cfg.long_stay_discount
-
-    def calculate(self, base_rate: Decimal, check_in: date, check_out: date) -> Decimal:
-        nights = len(_nights(check_in, check_out))
-        total = base_rate * nights
-        if nights >= self._min_nights:
-            total *= 1 - self._discount
-        return money(total)
-
-
 class DynamicPricing(PricingStrategy):
-    """Комбинированная стратегия: сезон + выходные + скидка за длительность."""
+    """Комбинированная стратегия: сезон + выходные."""
 
     name = "dynamic"
 
@@ -99,23 +81,19 @@ class DynamicPricing(PricingStrategy):
         self._cfg = settings or Settings()
 
     def calculate(self, base_rate: Decimal, check_in: date, check_out: date) -> Decimal:
-        nights = _nights(check_in, check_out)
         total = Decimal("0")
-        for night in nights:
+        for night in _nights(check_in, check_out):
             rate = base_rate
             if night.month in self._cfg.high_season_months:
                 rate *= 1 + self._cfg.high_season_markup
             if night.weekday() in (4, 5):
                 rate *= 1 + self._cfg.weekend_markup
             total += rate
-        if len(nights) >= self._cfg.long_stay_nights:
-            total *= 1 - self._cfg.long_stay_discount
         return money(total)
 
 
 _STRATEGIES: dict[str, type[PricingStrategy]] = {
-    cls.name: cls
-    for cls in (StandardPricing, WeekendPricing, SeasonalPricing, LongStayPricing, DynamicPricing)
+    cls.name: cls for cls in (StandardPricing, WeekendPricing, SeasonalPricing, DynamicPricing)
 }
 
 

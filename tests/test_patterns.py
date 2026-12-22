@@ -19,7 +19,6 @@ from app.payments.gateway import PaymentRequest
 from app.pricing.extras import StayPrice, apply_extras
 from app.pricing.strategies import (
     DynamicPricing,
-    LongStayPricing,
     SeasonalPricing,
     StandardPricing,
     WeekendPricing,
@@ -94,10 +93,6 @@ def test_weekend_pricing_marks_up_fri_and_sat():
 
 def test_seasonal_pricing_in_july():
     assert SeasonalPricing().calculate(RATE, date(2027, 7, 5), date(2027, 7, 6)) == Decimal("26000")
-
-
-def test_long_stay_discount():
-    assert LongStayPricing().calculate(RATE, date(2027, 1, 10), date(2027, 1, 17)) == Decimal("126000")
 
 
 def test_dynamic_combines_rules():

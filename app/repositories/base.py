@@ -46,6 +46,10 @@ class BookingRepository(ABC):
     def for_room(self, room_id: int) -> list[Booking]: ...
 
     @abstractmethod
+    def count_unpaid(self, client_ip: str) -> int:
+        """Сколько броней этого клиента сейчас ждут оплаты."""
+
+    @abstractmethod
     def atomic(self) -> AbstractContextManager[None]:
         """
         Блок, в котором «проверить и записать» выполняется как одна операция.

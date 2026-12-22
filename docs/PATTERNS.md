@@ -31,7 +31,7 @@
 
 ### 4. Adapter — `app/payments/adapters.py`
 - **Проблема.** `KaspiPayClient` принимает тенге целым числом и возвращает `dict`, а `GlobalPayApi` принимает центы и возвращает объект. Менять сторонние SDK нельзя.
-- **Решение.** `KaspiPayAdapter` и `GlobalPayAdapter` реализуют наш `PaymentGateway.pay(PaymentRequest) -> PaymentResult` и переводят форматы.
+- **Решение.** `KaspiPayAdapter` и `GlobalPayAdapter` реализуют наш `PaymentGateway.pay(PaymentRequest) -> PaymentResult` и переводят форматы. Так же устроен возврат денег `refund(RefundRequest)`: у Kaspi это `return_transfer` в тенге, у GlobalPay — `create_refund` в центах, а фасад вызывает один метод того провайдера, которым платили.
 - **Альтернатива.** Вызывать SDK прямо из сервиса означает, что бизнес-логика будет знать о каждом провайдере. Facade похож, но он упрощает интерфейс, а Adapter делает несовместимые интерфейсы совместимыми.
 - **SOLID.** DIP, OCP (новый провайдер = новый адаптер), LSP (адаптеры взаимозаменяемы).
 
@@ -59,8 +59,8 @@
 ## Поведенческие
 
 ### 8. Strategy — `app/pricing/strategies.py`, `app/domain/allocation.py`
-- **Проблема.** Правила цены (выходные, сезон, длительность) меняются и комбинируются. `if/elif` по типу тарифа нарушает OCP.
-- **Решение.** Интерфейс `PricingStrategy.calculate()`; классы `StandardPricing`, `WeekendPricing`, `SeasonalPricing`, `LongStayPricing`, `DynamicPricing`. Клиент выбирает стратегию по имени.
+- **Проблема.** Правила цены (выходные, сезон) меняются и комбинируются. `if/elif` по типу тарифа нарушает OCP.
+- **Решение.** Интерфейс `PricingStrategy.calculate()`; классы `StandardPricing`, `WeekendPricing`, `SeasonalPricing`, `DynamicPricing`. Клиент выбирает стратегию по имени.
 - **Альтернатива.** State внешне похож. Разница в том, что стратегию выбирает клиент, а состояние меняется само по ходу жизненного цикла объекта. Можно было бы передавать функции (`Callable`), но классы дают имя, конфиг и тестируемость.
 - **SOLID.** OCP, SRP, LSP.
 
@@ -81,7 +81,7 @@
 
 ### 11. Chain of Responsibility — `app/validation/chain.py`
 - **Проблема.** Валидация брони — набор независимых правил: даты, максимум ночей, вместимость, занятость. Один большой метод трудно читать и расширять.
-- **Решение.** Обработчики `DateRangeValidator → AdvanceBookingValidator → MaxStayValidator → CapacityValidator → AvailabilityValidator`; каждый проверяет одно правило и передаёт дальше. Правило «не дальше 6 месяцев вперёд» добавлено новым звеном без правки остальных.
+- **Решение.** Обработчики `DateRangeValidator → AdvanceBookingValidator → MaxStayValidator → CapacityValidator → AvailabilityValidator → UnpaidLimitValidator`; каждый проверяет одно правило и передаёт дальше. Правило «не дальше 6 месяцев вперёд» и лимит неоплаченных броней добавлены новыми звеньями без правки остальных.
 - **Альтернатива.** Список валидаторов в цикле — упрощённая версия того же. Цепочка позволяет звену прервать обработку или изменить порядок при сборке.
 - **SOLID.** SRP, OCP.
 
@@ -105,4 +105,4 @@
 - Dependency Injection через композиционный корень `container.py`; время (`today`) внедряется, поэтому тесты детерминированы.
 - Доменные исключения переводятся в HTTP-коды в одном месте (`main.py`).
 - Деньги считаются в `Decimal`, а не во `float`.
-- Type hints везде, линтер `ruff`, проверка типов `mypy`, 98 автотестов, включая fuzz-тесты.
+- Type hints везде, линтер `ruff`, проверка типов `mypy`, 133 автотестов, включая fuzz-тесты.

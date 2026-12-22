@@ -228,7 +228,7 @@ def test_old_database_is_recreated(db_path):
 
 
 def test_v2_database_is_migrated_without_losing_bookings(db_path, guest):
-    """База предыдущей версии (v2) обновляется до v3 с сохранением броней."""
+    """База предыдущей версии (v2) обновляется до текущей с сохранением броней."""
     from app.repositories import database as db_module
 
     # Собираем базу «как в v2»: без новых колонок и со старыми триггерами
@@ -240,6 +240,9 @@ def test_v2_database_is_migrated_without_losing_bookings(db_path, guest):
             "    access_code_hash  TEXT    NOT NULL DEFAULT '',  -- SHA-256 кода брони, сам код не храним\n",
             "",
         )
+        .replace("    payment_provider ", "    -- ")
+        .replace("    refund_reference ", "    -- ")
+        .replace("    client_ip ", "    -- ")
         .replace("'cancelled', 'completed', 'expired'", "'cancelled', 'completed'")
     )
     assert "created_at" not in old_schema
@@ -259,7 +262,7 @@ def test_v2_database_is_migrated_without_losing_bookings(db_path, guest):
     bookings = client.get("/bookings", headers=_admin(client)).json()
     assert [(b["guest_name"], b["status"]) for b in bookings] == [("Old Guest", "confirmed")]
     with closing(sqlite3.connect(db_path)) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
         triggers = " ".join(
             r[0] for r in conn.execute("SELECT sql FROM sqlite_master WHERE type = 'trigger'")
         )

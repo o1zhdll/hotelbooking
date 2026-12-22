@@ -36,6 +36,8 @@ class Settings:
         self.max_stay_nights: int = int(os.getenv("MAX_STAY_NIGHTS", "30"))
         self.max_advance_months: int = int(os.getenv("MAX_ADVANCE_MONTHS", "6"))
         self.payment_timeout_minutes: int = int(os.getenv("PAYMENT_TIMEOUT_MINUTES", "30"))
+        # Сколько неоплаченных броней может одновременно держать один клиент (IP-адрес)
+        self.max_unpaid_bookings: int = int(os.getenv("MAX_UNPAID_BOOKINGS", "3"))
         # Пароль администратора. Если не задан, при запуске генерируется случайный и печатается в консоль
         self.admin_password: str | None = os.getenv("ADMIN_PASSWORD") or None
         self.admin_session_hours: int = int(os.getenv("ADMIN_SESSION_HOURS", "8"))
@@ -44,8 +46,6 @@ class Settings:
         self.weekend_markup: Decimal = Decimal(os.getenv("WEEKEND_MARKUP", "0.20"))
         self.high_season_markup: Decimal = Decimal(os.getenv("HIGH_SEASON_MARKUP", "0.30"))
         self.high_season_months: frozenset[int] = frozenset({6, 7, 8, 12})
-        self.long_stay_nights: int = 7
-        self.long_stay_discount: Decimal = Decimal("0.10")
 
     @classmethod
     def reset(cls) -> None:

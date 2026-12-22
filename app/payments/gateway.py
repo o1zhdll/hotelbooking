@@ -17,6 +17,12 @@ class PaymentRequest:
 
 
 @dataclass(frozen=True)
+class RefundRequest:
+    payment_reference: str  # что возвращаем: ссылка на исходный платёж
+    amount: Decimal
+
+
+@dataclass(frozen=True)
 class PaymentResult:
     success: bool
     reference: str | None = None
@@ -26,3 +32,6 @@ class PaymentResult:
 class PaymentGateway(ABC):
     @abstractmethod
     def pay(self, request: PaymentRequest) -> PaymentResult: ...
+
+    @abstractmethod
+    def refund(self, request: RefundRequest) -> PaymentResult: ...

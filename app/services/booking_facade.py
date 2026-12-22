@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from app.core.config import Settings
-from app.core.exceptions import PaymentError, ValidationError
+from app.core.exceptions import InvalidTransitionError, PaymentError, ValidationError
 from app.core.ids import require_id
 from app.domain.access_code import generate_code, hash_code
 from app.domain.allocation import BestFitAllocation, RoomAllocationStrategy
@@ -30,7 +30,7 @@ from app.domain.room_factory import get_room_creator
 from app.domain.stay import StayType
 from app.events.event_bus import DomainEvent, EventBus, EventType
 from app.payments.adapters import get_payment_gateway
-from app.payments.gateway import PaymentRequest
+from app.payments.gateway import PaymentRequest, RefundRequest
 from app.pricing.extras import PriceComponent, StayPrice, apply_extras
 from app.pricing.strategies import get_pricing_strategy, money
 from app.repositories.base import BookingRepository, RoomRepository
@@ -47,6 +47,7 @@ class BookingDraft:
     guests_count: int = 1
     extras: tuple[str, ...] = ()
     pricing_strategy: str = "standard"
+    client_ip: str | None = None
 
 
 @dataclass(frozen=True)
@@ -153,14 +154,16 @@ class BookingFacade:
     # ---------- Номерной фонд ----------
     def seed_inventory(self) -> int:
         """Заполняет пустую базу 60 номерами отеля. Возвращает число созданных номеров."""
-        if self._rooms.all():
-            return 0
-        created = 0
-        for category in HOTEL_CATEGORIES:
-            for number in room_numbers(category):
-                self.add_room(category.room_type, number, category.nightly_rate)
-                created += 1
-        return created
+        # Одной транзакцией: если запуск прервут, база не останется с частью номеров
+        with self._bookings.atomic():
+            if self._rooms.all():
+                return 0
+            created = 0
+            for category in HOTEL_CATEGORIES:
+                for number in room_numbers(category):
+                    self.add_room(category.room_type, number, category.nightly_rate)
+                    created += 1
+            return created
 
     def add_room(self, room_type: RoomType, number: str, base_rate: Decimal) -> Room:
         room = get_room_creator(room_type).register(number, base_rate)
@@ -197,6 +200,8 @@ class BookingFacade:
         """Сколько номеров каждой категории занято на даты. Без дат — на сегодняшнюю ночь."""
         self.expire_stale()
         check_in = check_in or self._today()
+        if check_out is None and check_in == date.max:
+            raise ValidationError("Check-in date is too far in the future")
         check_out = check_out or check_in + timedelta(days=1)
         if check_out <= check_in:
             raise ValidationError("Check-out must be after check-in")
@@ -238,6 +243,7 @@ class BookingFacade:
         code = generate_code()
         booking.access_code_hash = hash_code(code)
         booking.created_at = self._now()
+        booking.client_ip = draft.client_ip
 
         # Подбор номера, проверка и запись — одна атомарная операция:
         # параллельный запрос дождётся окончания и увидит этот номер занятым.
@@ -277,6 +283,7 @@ class BookingFacade:
             if not result.success:
                 raise PaymentError(result.error or "Payment failed")
             booking.payment_reference = result.reference
+            booking.payment_provider = provider
             booking.confirm()
             self._bookings.update(booking)
 
@@ -289,6 +296,7 @@ class BookingFacade:
             booking = self._bookings.get(booking_id)
             if booking.status is BookingStatus.CONFIRMED:
                 self._ensure_check_in_date(booking)
+                self._ensure_room_vacated(booking)
             booking.start_stay()
             self._bookings.update(booking)
         self._publish(EventType.GUEST_CHECKED_IN, booking)
@@ -304,12 +312,18 @@ class BookingFacade:
         return booking
 
     def cancel(self, booking_id: int) -> Booking:
+        """Отмена. Если бронь оплачена и день заезда ещё не прошёл, деньги возвращаются полностью."""
         self.expire_stale()
         with self._bookings.atomic():
             booking = self._bookings.get(booking_id)
+            # Сначала возврат: если провайдер откажет, бронь останется действующей
+            if booking.refund_due(self._today()):
+                booking.refund_reference = self._refund(booking)
             booking.cancel()
             self._bookings.update(booking)
         self._publish(EventType.BOOKING_CANCELLED, booking)
+        if booking.refund_reference:
+            self._publish(EventType.BOOKING_REFUNDED, booking)
         return booking
 
     def get_booking(self, booking_id: int) -> Booking:
@@ -321,6 +335,18 @@ class BookingFacade:
         return self._bookings.all()
 
     # ---------- Внутренние шаги ----------
+    @staticmethod
+    def _refund(booking: Booking) -> str:
+        """Возвращает деньги через того же провайдера, которым платили (Adapter)."""
+        if not booking.payment_provider or not booking.payment_reference:
+            raise PaymentError("Cannot refund: the payment provider of this booking is unknown")
+        result = get_payment_gateway(booking.payment_provider).refund(
+            RefundRequest(payment_reference=booking.payment_reference, amount=booking.total_price)
+        )
+        if not result.success or not result.reference:
+            raise PaymentError(result.error or "Refund failed")
+        return result.reference
+
     def _ensure_check_in_date(self, booking: Booking) -> None:
         """Заселить можно с даты заезда и до даты выезда."""
         today = self._today()
@@ -328,6 +354,14 @@ class BookingFacade:
             raise ValidationError(f"Check-in is possible from {booking.check_in.isoformat()}")
         if today >= booking.check_out:
             raise ValidationError("The stay dates have already passed")
+
+    def _ensure_room_vacated(self, booking: Booking) -> None:
+        """Прошлый гость мог задержаться: пока его не выселили, в номер никого не заселяем."""
+        for other in self._bookings.for_room(require_id(booking.room_id)):
+            if other.id != booking.id and other.status is BookingStatus.CHECKED_IN:
+                raise InvalidTransitionError(
+                    f"Room {booking.room_number} is still occupied: check out booking #{other.id} first"
+                )
 
     @staticmethod
     def _build(draft: BookingDraft) -> Booking:

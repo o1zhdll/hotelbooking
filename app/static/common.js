@@ -117,6 +117,12 @@ function renderNotificationList(container, items, { showRecipient = true } = {})
     : `<div class="empty">${t("notifications.empty")}</div>`;
 }
 
+// Вопрос перед отменой: для оплаченной брони напоминаем правило возврата
+function cancelQuestion(b) {
+  const question = t("bookings.cancelConfirm", { id: b.id });
+  return b.status === "confirmed" ? `${question}\n${t("bookings.refundRule")}` : question;
+}
+
 function statusBadge(status) {
   return `<span class="badge ${escapeHtml(status)}">${t("status." + status)}</span>`;
 }

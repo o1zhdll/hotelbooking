@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import logging
 import secrets
 import threading
@@ -82,6 +83,23 @@ class AdminAuthenticator:
                 del self._tokens[token]
                 return False
             return True
+
+
+def client_key(request: Request) -> str:
+    """
+    Кого считать одним клиентом в лимитах: IPv4-адрес или сеть IPv6 /64.
+    Провайдер выдаёт абоненту целую сеть /64, поэтому перебор её адресов лимит не обходит.
+    """
+    host = request.client.host if request.client else "unknown"
+    try:
+        address = ipaddress.ip_address(host.split("%")[0])
+    except ValueError:
+        return host
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.ip_network((address, 64), strict=False))
+    return str(address)
 
 
 def bearer_token(request: Request) -> str | None:

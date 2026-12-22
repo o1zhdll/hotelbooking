@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from app.payments.gateway import PaymentGateway, PaymentRequest, PaymentResult
+from app.payments.gateway import PaymentGateway, PaymentRequest, PaymentResult, RefundRequest
 from app.payments.third_party import GlobalPayApi, KaspiPayClient
 
 
@@ -29,6 +29,14 @@ class KaspiPayAdapter(PaymentGateway):
             return PaymentResult(success=True, reference=response["txn"])
         return PaymentResult(success=False, error=response.get("reason", "Kaspi rejected payment"))
 
+    def refund(self, request: RefundRequest) -> PaymentResult:
+        response = self._client.return_transfer(
+            txn=request.payment_reference, amount_tenge=int(request.amount)
+        )
+        if response.get("status") == "SUCCESS":
+            return PaymentResult(success=True, reference=response["txn"])
+        return PaymentResult(success=False, error=response.get("reason", "Kaspi rejected refund"))
+
 
 class GlobalPayAdapter(PaymentGateway):
     def __init__(self, api: GlobalPayApi | None = None) -> None:
@@ -44,6 +52,14 @@ class GlobalPayAdapter(PaymentGateway):
         if charge.succeeded:
             return PaymentResult(success=True, reference=charge.id)
         return PaymentResult(success=False, error=charge.failure_message)
+
+    def refund(self, request: RefundRequest) -> PaymentResult:
+        refund = self._api.create_refund(
+            charge_id=request.payment_reference, amount_minor=int(request.amount * Decimal(100))
+        )
+        if refund.succeeded:
+            return PaymentResult(success=True, reference=refund.id)
+        return PaymentResult(success=False, error=refund.failure_message)
 
 
 _GATEWAYS: dict[str, type[PaymentGateway]] = {

@@ -158,6 +158,10 @@ function roomLine(b) {
     return `<div class="room-line warn">⏳ ${t("bookings.payWithin", { min: minutesLeft(b.payment_deadline), time: prettyTime(b.payment_deadline) })}</div>`;
   }
   if (b.status === "expired") return `<div class="room-line">${t("bookings.expiredHint")}</div>`;
+  if (b.status === "cancelled") {
+    if (b.refund_reference) return `<div class="room-line">💸 ${t("bookings.refunded", { sum: money(b.total_price) })}</div>`;
+    return b.payment_reference ? `<div class="room-line">${t("bookings.notRefunded")}</div>` : "";
+  }
   return `<div class="room-line">${t("bookings.roomPending")}</div>`;
 }
 
@@ -199,10 +203,15 @@ function renderAll() {
 async function loadAvailability() {
   const ci = formValue("check_in");
   const co = formValue("check_out");
-  state.forDates = ci && co && co > ci ? await api(`/occupancy?check_in=${ci}&check_out=${co}`).catch(() => null) : null;
+  const forDates = ci && co && co > ci ? await api(`/occupancy?check_in=${ci}&check_out=${co}`).catch(() => null) : null;
+  if (ci !== formValue("check_in") || co !== formValue("check_out")) return; // даты уже сменили, ответ устарел
+  state.forDates = forDates;
   const free = state.forDates?.categories.find((c) => c.type === state.selected)?.free;
   const cat = state.categories.find((c) => c.type === state.selected);
-  if (free === 0 || (cat && guestsCount() > cat.capacity)) state.selected = null;
+  if (free === 0 || (cat && guestsCount() > cat.capacity)) {
+    state.selected = null;
+    renderSummary(); // иначе кнопка «Забронировать» останется активной без категории
+  }
   renderCategories();
 }
 
@@ -232,8 +241,10 @@ async function loadMyBookings() {
 }
 
 let quoteTimer;
+let quoteSeq = 0; // номер последнего расчёта: ответы на старые запросы отбрасываем
 function updateQuote() {
   clearTimeout(quoteTimer);
+  const seq = ++quoteSeq;
   state.quote = null;
   state.quoteError = null;
   renderSummary();
@@ -242,11 +253,16 @@ function updateQuote() {
     const body = payload();
     // для расчёта цены данные гостя не важны, подставляем заглушку, если поля ещё пустые
     if (!guestFilled()) body.guest = { full_name: "Guest", email: "guest@example.com", phone: "+77000000000" };
+    let quote = null;
+    let error = null;
     try {
-      state.quote = await api("/bookings/quote", { method: "POST", body });
+      quote = await api("/bookings/quote", { method: "POST", body });
     } catch (err) {
-      state.quoteError = err.message;
+      error = err.message;
     }
+    if (seq !== quoteSeq) return; // пока ждали ответ, гость изменил даты или категорию
+    state.quote = quote;
+    state.quoteError = error;
     renderSummary();
   }, 250);
 }
@@ -304,7 +320,7 @@ form.addEventListener("submit", async (e) => {
     renderSummary();
     $("createdCard").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (err) {
-    toast(err.message, true);
+    toast(err.status === 429 ? t("booking.unpaidLimit") : err.message, true);
     await refresh();
     renderSummary(); // вернуть кнопку в рабочее состояние
   }
@@ -337,7 +353,7 @@ $("bookings").addEventListener("click", async (e) => {
     await refresh();
     return;
   }
-  if (act === "cancel" && !window.confirm(t("bookings.cancelConfirm", { id }))) return;
+  if (act === "cancel" && !window.confirm(cancelQuestion(state.bookings.find((b) => b.id === id)))) return;
   btn.disabled = true;
   const headers = asGuest(id);
   try {
@@ -347,8 +363,8 @@ $("bookings").addEventListener("click", async (e) => {
       if (state.created?.id === id) state.created = null;
       renderCreated();
     } else {
-      await api(`/bookings/${id}/cancel`, { method: "POST", headers });
-      toast(t("bookings.cancelled"));
+      const booking = await api(`/bookings/${id}/cancel`, { method: "POST", headers });
+      toast(booking.refund_reference ? t("bookings.refunded", { sum: money(booking.total_price) }) : t("bookings.cancelled"));
     }
   } catch (err) {
     toast(err.message, true);
@@ -360,6 +376,11 @@ $("findForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const id = Number(e.target.elements.id.value);
   const code = e.target.elements.code.value.trim();
+  // Кириллицу (А, В, С вместо латинских) нельзя передать в заголовке: fetch упал бы с «Нет связи с сервером»
+  if (!/^[\x20-\x7e]+$/.test(code)) {
+    toast(t("find.notFound"), true);
+    return;
+  }
   try {
     await api(`/bookings/${id}`, { headers: { "X-Booking-Code": code } });
     state.mine = state.mine.filter((m) => m.id !== id).concat({ id, code });

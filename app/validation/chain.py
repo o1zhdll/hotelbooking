@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from app.core.config import Settings
-from app.core.exceptions import ValidationError
+from app.core.exceptions import UnpaidLimitError, ValidationError
 from app.core.ids import require_id
 from app.domain.booking import Booking
 from app.domain.room import Room
@@ -93,7 +93,8 @@ class CapacityValidator(Validator):
             raise ValidationError("At least one guest is required")
         if ctx.booking.guests_count > ctx.room.capacity:
             room, requested = ctx.room, ctx.booking.guests_count
-            raise ValidationError(f"Room {room.number} fits {room.capacity} guest(s), requested {requested}")
+            # Номер комнаты не называем: до оплаты он гостю не сообщается
+            raise ValidationError(f"{room.title} fits {room.capacity} guest(s), requested {requested}")
 
 
 class AvailabilityValidator(Validator):
@@ -104,7 +105,23 @@ class AvailabilityValidator(Validator):
     def check(self, ctx: BookingRequestContext) -> None:
         for existing in self._bookings.for_room(require_id(ctx.room.id)):
             if existing.blocks_room and existing.overlaps(ctx.booking.check_in, ctx.booking.check_out):
-                raise ValidationError(f"Room {ctx.room.number} is already booked for these dates")
+                raise ValidationError("The room is already booked for these dates")
+
+
+class UnpaidLimitValidator(Validator):
+    """Один клиент не может держать много неоплаченных броней, иначе он займёт весь отель бесплатно."""
+
+    def __init__(self, bookings: BookingRepository, settings: Settings | None = None) -> None:
+        super().__init__()
+        self._bookings = bookings
+        self._max = (settings or Settings()).max_unpaid_bookings
+
+    def check(self, ctx: BookingRequestContext) -> None:
+        client = ctx.booking.client_ip
+        if client is not None and self._bookings.count_unpaid(client) >= self._max:
+            raise UnpaidLimitError(
+                f"You already have {self._max} unpaid booking(s). Pay for or cancel one of them first"
+            )
 
 
 def build_validation_chain(bookings: BookingRepository) -> Validator:
@@ -114,5 +131,6 @@ def build_validation_chain(bookings: BookingRepository) -> Validator:
         .set_next(MaxStayValidator())
         .set_next(CapacityValidator())
         .set_next(AvailabilityValidator(bookings))
+        .set_next(UnpaidLimitValidator(bookings))
     )
     return head

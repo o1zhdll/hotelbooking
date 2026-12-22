@@ -10,6 +10,7 @@ from itertools import count
 from app.core.exceptions import NotFoundError
 from app.core.ids import require_id
 from app.domain.booking import Booking
+from app.domain.booking_states import BookingStatus
 from app.domain.room import Room
 from app.repositories.base import BookingRepository, RoomRepository
 
@@ -62,6 +63,11 @@ class InMemoryBookingRepository(BookingRepository):
 
     def for_room(self, room_id: int) -> list[Booking]:
         return [b for b in self._bookings.values() if b.room_id == room_id]
+
+    def count_unpaid(self, client_ip: str) -> int:
+        return sum(
+            b.client_ip == client_ip and b.status is BookingStatus.PENDING for b in self._bookings.values()
+        )
 
     @contextmanager
     def atomic(self) -> Iterator[None]:

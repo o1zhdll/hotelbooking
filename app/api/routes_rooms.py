@@ -5,7 +5,7 @@ from datetime import date
 from fastapi import APIRouter, Depends
 
 from app.api.container import get_facade, require_admin
-from app.api.schemas import CategoryOut, OccupancyOut, RoomOut, error_responses
+from app.api.schemas import CategoryOut, EntityId, OccupancyOut, RoomOut, error_responses
 from app.services.booking_facade import BookingFacade
 
 router = APIRouter(tags=["rooms"], responses=error_responses(404, 422))
@@ -44,5 +44,5 @@ def list_rooms(facade: BookingFacade = Depends(get_facade)) -> list[RoomOut]:
     dependencies=[Depends(require_admin)],
     responses=error_responses(401, 403),
 )
-def get_room(room_id: int, facade: BookingFacade = Depends(get_facade)) -> RoomOut:
+def get_room(room_id: EntityId, facade: BookingFacade = Depends(get_facade)) -> RoomOut:
     return RoomOut.from_domain(facade.get_room(room_id))
