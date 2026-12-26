@@ -7,6 +7,7 @@ from tests.conftest import ADMIN_PASSWORD, code_header
 
 BODY = {
     "room_type": "comfort",
+    "stay_type": "day",
     "guest": {"full_name": "Victim Guest", "email": "victim@mail.kz", "phone": "+77011234567"},
     "check_in": "2027-01-10",
     "check_out": "2027-01-12",

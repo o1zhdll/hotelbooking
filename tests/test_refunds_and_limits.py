@@ -19,6 +19,7 @@ from tests.conftest import ADMIN_PASSWORD, code_header
 def body(guest_json) -> dict:
     return {
         "room_type": "comfort",
+        "stay_type": "day",
         "guest": guest_json,
         "check_in": "2027-01-10",
         "check_out": "2027-01-12",

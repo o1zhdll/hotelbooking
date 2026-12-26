@@ -144,6 +144,7 @@ classDiagram
     Validator o--> Validator : next
     Validator <|-- DateRangeValidator
     Validator <|-- MaxStayValidator
+    Validator <|-- StayTypeValidator
     Validator <|-- CapacityValidator
     Validator <|-- AvailabilityValidator
     Validator <|-- UnpaidLimitValidator

@@ -207,11 +207,12 @@ def test_checked_in_cannot_be_cancelled(guest):
 TODAY = date(2027, 1, 4)
 
 
-def _ctx(guest, check_in, check_out, guests=1, room=None):
+def _ctx(guest, check_in, check_out, guests=1, room=None, stay_type=StayType.DAY):
     room = room or ComfortRoom(number="101", base_rate=RATE, id=1)
     booking = (
         BookingBuilder()
         .in_category(room.room_type)
+        .with_stay_type(stay_type)
         .for_guest(guest)
         .stay(check_in, check_out)
         .with_guests(guests)

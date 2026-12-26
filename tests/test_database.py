@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from app.core.exceptions import ValidationError
 from app.domain.allocation import RoomAllocationStrategy
 from app.domain.room import RoomType
+from app.domain.stay import StayType
 from app.events.event_bus import EventBus
 from app.main import create_app
 from app.repositories.database import Database
@@ -35,7 +36,13 @@ def _facade(
 
 
 def _draft(guest, check_in=date(2027, 1, 10), check_out=date(2027, 1, 13)):
-    return BookingDraft(room_type=RoomType.COMFORT, guest=guest, check_in=check_in, check_out=check_out)
+    return BookingDraft(
+        room_type=RoomType.COMFORT,
+        guest=guest,
+        check_in=check_in,
+        check_out=check_out,
+        stay_type=StayType.DAY,
+    )
 
 
 @pytest.fixture

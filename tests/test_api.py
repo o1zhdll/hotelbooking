@@ -8,7 +8,7 @@ from tests.conftest import ADMIN_PASSWORD, code_header
 def _body(guest_json, **overrides):
     body = {
         "room_type": "comfort",
-        "stay_type": "night",
+        "stay_type": "day",
         "guest": guest_json,
         "check_in": "2027-01-10",
         "check_out": "2027-01-13",
@@ -66,8 +66,10 @@ def test_rooms_cannot_be_added_via_api(client, admin):
 
 # ---------- Цена ----------
 def test_quote_night(client, guest_json, admin):
-    q = client.post("/bookings/quote", json=_body(guest_json)).json()
-    assert q["total"] == "90000"  # 20000 * 3 + завтрак 5000 * 2 * 3
+    q = client.post(
+        "/bookings/quote", json=_body(guest_json, stay_type="night", check_out="2027-01-11")
+    ).json()
+    assert q["total"] == "30000"  # 20000 + завтрак 5000 * 2
     assert client.get("/bookings", headers=admin).json() == []
 
 
@@ -76,9 +78,20 @@ def test_quote_day_is_2_2_times(client, guest_json):
     assert q["total"] == "132000"  # 20000 * 2.2 * 3
 
 
+def test_night_rate_is_for_one_night_only(client, guest_json):
+    one = _body(guest_json, stay_type="night", check_out="2027-01-11")
+    assert client.post("/bookings", json=one).status_code == 201
+    two = _body(guest_json, stay_type="night", check_out="2027-01-12")
+    for path in ("/bookings", "/bookings/quote"):
+        r = client.post(path, json=two)
+        assert r.status_code == 422
+        assert "one night only" in r.json()["detail"]
+    assert client.post("/bookings", json={**two, "stay_type": "day"}).status_code == 201
+
+
 # ---------- Бронь по категории, номер после оплаты ----------
 def test_room_number_hidden_until_paid(client, guest_json):
-    booking = _book(client, guest_json)
+    booking = _book(client, guest_json, stay_type="night", check_out="2027-01-11")
     assert booking["status"] == "pending"
     assert booking["room_number"] is None
     assert (booking["check_in_time"], booking["check_out_time"]) == ("20:00", "10:00")

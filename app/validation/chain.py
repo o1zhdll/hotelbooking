@@ -19,6 +19,7 @@ from app.core.exceptions import UnpaidLimitError, ValidationError
 from app.core.ids import require_id
 from app.domain.booking import Booking
 from app.domain.room import Room
+from app.domain.stay import StayType
 from app.repositories.base import BookingRepository
 
 
@@ -87,6 +88,14 @@ class MaxStayValidator(Validator):
             raise ValidationError(f"Stay cannot exceed {self._max} nights")
 
 
+class StayTypeValidator(Validator):
+    """«Ночь» — только на одну ночь: при нескольких ночах номер занят и днём, это уже «Сутки»."""
+
+    def check(self, ctx: BookingRequestContext) -> None:
+        if ctx.booking.stay_type is StayType.NIGHT and ctx.booking.nights > 1:
+            raise ValidationError("The Night rate is for one night only. Choose the Full day rate")
+
+
 class CapacityValidator(Validator):
     def check(self, ctx: BookingRequestContext) -> None:
         if ctx.booking.guests_count < 1:
@@ -129,6 +138,7 @@ def build_validation_chain(bookings: BookingRepository) -> Validator:
     (
         head.set_next(AdvanceBookingValidator())
         .set_next(MaxStayValidator())
+        .set_next(StayTypeValidator())
         .set_next(CapacityValidator())
         .set_next(AvailabilityValidator(bookings))
         .set_next(UnpaidLimitValidator(bookings))

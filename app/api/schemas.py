@@ -110,7 +110,9 @@ class GuestIn(BaseModel):
 
 class BookingCreate(BaseModel):
     room_type: RoomType = Field(examples=["comfort"])
-    stay_type: StayType = Field(default=StayType.NIGHT, examples=["night"])
+    stay_type: StayType = Field(
+        default=StayType.NIGHT, examples=["day"], description="night — только на одну ночь"
+    )
     guest: GuestIn
     check_in: date
     check_out: date
@@ -123,7 +125,7 @@ class BookingCreate(BaseModel):
             "examples": [
                 {
                     "room_type": "comfort",
-                    "stay_type": "night",
+                    "stay_type": "day",
                     "guest": {
                         "full_name": "Olzhas Nurlanov",
                         "email": "olzhas@example.com",
@@ -145,10 +147,10 @@ class PaymentIn(BaseModel):
 
 
 class QuoteOut(BaseModel):
-    total: Decimal = Field(examples=["102000"])
+    total: Decimal = Field(examples=["174000"])
     currency: str = Field(examples=["KZT"])
     breakdown: list[str] = Field(
-        examples=[["Stay 3 night(s) [standard]: 60000", "Breakfast: 30000", "Airport transfer: 12000"]]
+        examples=[["Stay 3 day(s) [standard]: 132000", "Breakfast: 30000", "Airport transfer: 12000"]]
     )
 
 
@@ -170,7 +172,7 @@ class BookingOut(BaseModel):
     guests_count: int
     extras: list[str]
     status: str = Field(examples=["pending"])
-    total_price: Decimal = Field(examples=["102000"])
+    total_price: Decimal = Field(examples=["174000"])
     price_breakdown: list[str]
     payment_reference: str | None = Field(examples=["KASPI-1A2B3C4D5E"])
     refund_reference: str | None = Field(

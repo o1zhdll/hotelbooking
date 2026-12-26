@@ -28,6 +28,24 @@ const stayType = () => form.querySelector("input[name=stay_type]:checked").value
 const guestsCount = () => Math.max(1, Number(formValue("guests_count")) || 1);
 const PRICE_FIELDS = new Set(["check_in", "check_out", "guests_count", "stay_type", "extras"]);
 
+const nightsCount = () =>
+  Math.round((new Date(formValue("check_out")) - new Date(formValue("check_in"))) / 86400000);
+
+// «Ночь» — только на одну ночь: для нескольких ночей переключаем на «Сутки», для одной возвращаем выбор
+let switchedToDay = false;
+function syncStayType() {
+  const night = form.querySelector("input[name=stay_type][value=night]");
+  const day = form.querySelector("input[name=stay_type][value=day]");
+  night.disabled = nightsCount() > 1;
+  if (night.disabled && night.checked) {
+    day.checked = true;
+    switchedToDay = true;
+  } else if (!night.disabled && switchedToDay) {
+    night.checked = true;
+    switchedToDay = false;
+  }
+}
+
 function payload() {
   return {
     room_type: state.selected,
@@ -106,7 +124,7 @@ function renderSummary() {
     box.innerHTML = "…";
     return;
   }
-  const nights = Math.round((new Date(formValue("check_out")) - new Date(formValue("check_in"))) / 86400000);
+  const nights = nightsCount();
   const unit = t(stayType() === "day" ? "unit.day" : "unit.night");
   box.innerHTML = `<div class="muted">${t("booking.total", { n: nights, unit })}</div>
     <div class="total">${money(state.quote.total)}</div>`;
@@ -292,9 +310,13 @@ form.addEventListener("change", async (e) => {
       next.setDate(next.getDate() + 1);
       form.elements.check_out.value = isoDate(next);
     }
+    syncStayType();
     await loadAvailability();
   }
-  if (e.target.name === "stay_type") renderCategories();
+  if (e.target.name === "stay_type") {
+    switchedToDay = false; // гость выбрал тариф сам
+    renderCategories();
+  }
   // Имя, email и телефон на цену не влияют: пересчёт по ним блокировал кнопку
   // ровно в момент клика по «Забронировать» (поле теряет фокус → change)
   if (PRICE_FIELDS.has(e.target.name)) updateQuote();
@@ -399,7 +421,7 @@ async function init() {
 
   const today = new Date();
   const after = new Date();
-  after.setDate(after.getDate() + 2);
+  after.setDate(after.getDate() + 1);
   const maxDay = new Date();
   maxDay.setMonth(maxDay.getMonth() + 6);
   form.elements.check_in.value = isoDate(today);

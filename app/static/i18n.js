@@ -30,6 +30,7 @@ const I18N = {
 
     "stay.night": "Ночь",
     "stay.day": "Сутки",
+    "stay.nightRule": "Тариф «Ночь» — только на одну ночь. На 2 ночи и больше действует «Сутки».",
     "unit.night": "ноч.",
     "unit.day": "сут.",
     "per.night": "за ночь",
@@ -153,6 +154,7 @@ const I18N = {
 
     "stay.night": "Night",
     "stay.day": "Full day",
+    "stay.nightRule": "The Night rate is for one night only. For 2 nights or more, the Full day rate applies.",
     "unit.night": "night(s)",
     "unit.day": "day(s)",
     "per.night": "per night",

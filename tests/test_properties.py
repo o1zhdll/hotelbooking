@@ -81,15 +81,17 @@ class HotelMachine(RuleBasedStateMachine):
         check_out += self.today - TODAY
         self.facade.list_bookings()  # применить истечение до подсчёта оракула
         free_before = self._free_rooms_oracle(room_type, check_in, check_out)
+        night_too_long = stay_type is StayType.NIGHT and (check_out - check_in).days > 1
         capacity = 2 if room_type is RoomType.COMFORT else 4
         draft = BookingDraft(room_type, GUEST, check_in, check_out, stay_type=stay_type, guests_count=guests)
         try:
             booking = self.facade.create_booking(draft)
         except ValidationError:
-            # Отказ допустим, только если мест действительно нет или гостей слишком много
-            assert free_before == 0 or guests > capacity
+            # Отказ допустим, только если мест нет, гостей слишком много или «Ночь» дольше одной ночи
+            assert free_before == 0 or guests > capacity or night_too_long
             return
         assert free_before > 0 and guests <= capacity, "система продала номер, которого нет"
+        assert not night_too_long, "«Ночь» продана на несколько ночей"
         assert booking.room_number is not None
         self.ids.append(booking.id)
 
